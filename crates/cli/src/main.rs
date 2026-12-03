@@ -1,4 +1,5 @@
 //! `greener` : outil en ligne de commande pour tester le cœur sans interface.
+//! Les messages suivent la langue choisie dans l'app ; l'aide (`--help`) est en anglais.
 
 use anyhow::Result;
 use chrono::Utc;
@@ -7,10 +8,10 @@ use greener_core::config::Config;
 use greener_core::github::Client;
 use greener_core::model::human_age;
 use greener_core::store::State;
-use greener_core::{PrRef, PullRequest, Reason, auth, feed};
+use greener_core::{PrRef, PullRequest, Reason, auth, feed, i18n, tr};
 
 #[derive(Parser)]
-#[command(name = "greener", about = "Approuver ou masquer les PRs GitHub qui te concernent")]
+#[command(name = "greener", about = "Approve or mute the GitHub PRs that concern you")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -18,36 +19,36 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Affiche le compte GitHub utilisé
+    /// Show the GitHub account in use
     Whoami,
-    /// Liste les PRs à revoir (ne modifie pas l'état)
+    /// List PRs to review (does not change state)
     List {
-        /// Sortie JSON
+        /// JSON output
         #[arg(long)]
         json: bool,
-        /// Affiche aussi les PRs masquées
+        /// Also show muted PRs
         #[arg(long)]
         all: bool,
     },
-    /// Synchronise et affiche uniquement les nouvelles PRs (ce que l'app notifiera)
+    /// Sync and show only new PRs (what the app would notify)
     Poll,
-    /// Approuve une PR : owner/repo#123 ou URL
+    /// Approve a PR: owner/repo#123 or URL
     Approve {
         pr: PrRef,
-        /// Affiche ce qui serait fait sans rien envoyer à GitHub
+        /// Show what would happen without sending anything to GitHub
         #[arg(long)]
         dry_run: bool,
     },
-    /// Masque une PR de ta liste (local, rien n'est envoyé à GitHub)
+    /// Hide a PR from your list (local only, nothing sent to GitHub)
     Mute { pr: PrRef },
-    /// Remet une PR masquée dans la liste
+    /// Put a muted PR back in the list
     Unmute { pr: PrRef },
-    /// Gère les repos favoris
+    /// Manage favorite repos
     Fav {
         #[command(subcommand)]
         cmd: FavCmd,
     },
-    /// Affiche les requêtes de recherche et les chemins des fichiers
+    /// Show search queries and file paths
     Config,
 }
 
@@ -60,8 +61,12 @@ enum FavCmd {
 
 #[tokio::main]
 async fn main() {
+    // Langue des messages : celle choisie dans l'app (anglais par défaut).
+    if let Ok(cfg) = Config::load() {
+        i18n::set_lang(cfg.language);
+    }
     if let Err(e) = run(Cli::parse()).await {
-        eprintln!("erreur : {e:#}");
+        eprintln!("{} {e:#}", i18n::pick("error:", "erreur :"));
         std::process::exit(1);
     }
 }
@@ -85,10 +90,11 @@ async fn run(cli: Cli) -> Result<()> {
             } else {
                 print_grouped(&up.visible);
                 if all && !up.muted.is_empty() {
-                    println!("\nMasquées");
+                    println!("\n{}", i18n::pick("Muted", "Masquées"));
                     up.muted.iter().for_each(print_row);
                 } else if !up.muted.is_empty() {
-                    println!("\n{} PR(s) masquée(s), --all pour les voir", up.muted.len());
+                    let n = up.muted.len();
+                    println!("\n{}", tr!("{n} muted PR(s), --all to show them", "{n} PR(s) masquée(s), --all pour les voir"));
                 }
             }
         }
@@ -101,12 +107,14 @@ async fn run(cli: Cli) -> Result<()> {
             let up = state.apply(prs);
             state.save()?;
             if first {
-                println!("Première synchro : {} PR(s) enregistrée(s), aucune notification.", up.visible.len());
+                let n = up.visible.len();
+                println!("{}", tr!("First sync: {n} PR(s) recorded, no notification.", "Première synchro : {n} PR(s) enregistrée(s), aucune notification."));
             } else if up.new.is_empty() {
-                println!("Rien de nouveau ({} à revoir).", up.visible.len());
+                let n = up.visible.len();
+                println!("{}", tr!("Nothing new ({n} to review).", "Rien de nouveau ({n} à revoir)."));
             } else {
                 for pr in &up.unmuted_by_push {
-                    println!("(revient après un nouveau push : {})", pr.reference());
+                    println!("{}", tr!("(back after a new push: {})", "(revient après un nouveau push : {})", pr.reference()));
                 }
                 up.new.iter().for_each(print_row);
             }
@@ -118,10 +126,14 @@ async fn run(cli: Cli) -> Result<()> {
             let found = client.get_pr(&pr).await?;
             print_row(&found);
             if dry_run {
-                println!("--dry-run : rien envoyé. Approuverait {} avec le message {:?}.", pr, cfg.approve_comment);
+                println!("{}", tr!(
+                    "--dry-run: nothing sent. Would approve {} with message {:?}.",
+                    "--dry-run : rien envoyé. Approuverait {} avec le message {:?}.",
+                    pr, cfg.approve_comment
+                ));
             } else {
                 client.approve(&found.id, cfg.approve_comment.as_deref()).await?;
-                println!("Approuvée : {pr}");
+                println!("{}", tr!("Approved: {pr}", "Approuvée : {pr}"));
             }
         }
 
@@ -130,16 +142,16 @@ async fn run(cli: Cli) -> Result<()> {
             let mut state = State::load()?;
             state.mute(&found);
             state.save()?;
-            println!("Masquée : {pr} (revient si un nouveau commit est poussé)");
+            println!("{}", tr!("Muted: {pr} (comes back if a new commit is pushed)", "Masquée : {pr} (revient si un nouveau commit est poussé)"));
         }
 
         Cmd::Unmute { pr } => {
             let mut state = State::load()?;
             if state.unmute(&pr.to_string()) {
                 state.save()?;
-                println!("Remise dans la liste : {pr}");
+                println!("{}", tr!("Back in the list: {pr}", "Remise dans la liste : {pr}"));
             } else {
-                println!("{pr} n'était pas masquée.");
+                println!("{}", tr!("{pr} was not muted.", "{pr} n'était pas masquée."));
             }
         }
 
@@ -148,24 +160,24 @@ async fn run(cli: Cli) -> Result<()> {
             match cmd {
                 FavCmd::List => {
                     if cfg.favorites.is_empty() {
-                        println!("Aucun repo favori. Ajoute-en avec : greener fav add owner/repo");
+                        println!("{}", tr!("No favorite repos. Add one with: greener fav add owner/repo", "Aucun repo favori. Ajoute-en avec : greener fav add owner/repo"));
                     }
                     cfg.favorites.iter().for_each(|r| println!("{r}"));
                 }
                 FavCmd::Add { repo } => {
                     if cfg.add_favorite(&repo)? {
                         cfg.save()?;
-                        println!("Ajouté : {repo}");
+                        println!("{}", tr!("Added: {repo}", "Ajouté : {repo}"));
                     } else {
-                        println!("{repo} est déjà dans les favoris.");
+                        println!("{}", tr!("{repo} is already a favorite.", "{repo} est déjà dans les favoris."));
                     }
                 }
                 FavCmd::Rm { repo } => {
                     if cfg.remove_favorite(&repo) {
                         cfg.save()?;
-                        println!("Retiré : {repo}");
+                        println!("{}", tr!("Removed: {repo}", "Retiré : {repo}"));
                     } else {
-                        println!("{repo} n'est pas dans les favoris.");
+                        println!("{}", tr!("{repo} is not a favorite.", "{repo} n'est pas dans les favoris."));
                     }
                 }
             }
@@ -173,9 +185,10 @@ async fn run(cli: Cli) -> Result<()> {
 
         Cmd::Config => {
             let cfg = Config::load()?;
-            println!("config : {}", Config::path()?.display());
-            println!("état   : {}", State::path()?.display());
-            println!("\nRequêtes de recherche :");
+            println!("config: {}", Config::path()?.display());
+            println!("state:  {}", State::path()?.display());
+            println!("{}", tr!("language: {:?}", "langue : {:?}", cfg.language));
+            println!("\n{}", i18n::pick("Search queries:", "Requêtes de recherche :"));
             for (reason, q) in feed::search_queries(&cfg) {
                 println!("  [{}] {q}", reason.label());
             }
@@ -186,7 +199,7 @@ async fn run(cli: Cli) -> Result<()> {
 
 fn print_grouped(prs: &[PullRequest]) {
     if prs.is_empty() {
-        println!("Rien à revoir. Tout est vert.");
+        println!("{}", i18n::pick("Nothing to review. All green.", "Rien à revoir. Tout est vert."));
         return;
     }
     let mut current: Option<Reason> = None;

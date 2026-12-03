@@ -1,3 +1,5 @@
+use crate::i18n::Lang;
+use crate::tr;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -12,6 +14,8 @@ pub struct Config {
     pub filters: Filters,
     /// Message ajouté à l'approbation (« LGTM »). Vide par défaut.
     pub approve_comment: Option<String>,
+    /// Langue de l'interface. Anglais par défaut.
+    pub language: Lang,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +45,7 @@ impl Default for Config {
             poll_interval_secs: 120,
             filters: Filters::default(),
             approve_comment: None,
+            language: Lang::default(),
         }
     }
 }
@@ -64,7 +69,7 @@ impl Default for Filters {
 
 pub fn app_config_dir() -> Result<PathBuf> {
     Ok(dirs::config_dir()
-        .context("dossier de configuration introuvable")?
+        .with_context(|| tr!("config directory not found", "dossier de configuration introuvable"))?
         .join("greener"))
 }
 
@@ -77,9 +82,9 @@ impl Config {
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
         match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).with_context(|| format!("config invalide : {}", path.display())),
+            Ok(s) => toml::from_str(&s).with_context(|| tr!("invalid config: {}", "config invalide : {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("lecture de {}", path.display())),
+            Err(e) => Err(e).with_context(|| tr!("reading {}", "lecture de {}", path.display())),
         }
     }
 
@@ -142,7 +147,7 @@ pub fn normalize_repo(s: &str) -> Result<String> {
     let s = s.trim().trim_start_matches("https://github.com/").trim_end_matches('/');
     match s.split_once('/') {
         Some((o, n)) if !o.is_empty() && !n.is_empty() && !n.contains('/') && !s.contains(' ') => Ok(s.to_string()),
-        _ => anyhow::bail!("format attendu owner/repo, reçu : {s}"),
+        _ => anyhow::bail!(tr!("expected owner/repo, got: {s}", "format attendu owner/repo, reçu : {s}")),
     }
 }
 

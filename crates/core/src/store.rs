@@ -1,4 +1,5 @@
 use crate::model::PullRequest;
+use crate::tr;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -41,7 +42,7 @@ pub struct Update {
 impl State {
     pub fn path() -> Result<PathBuf> {
         Ok(dirs::data_dir()
-            .context("dossier de données introuvable")?
+            .with_context(|| tr!("data directory not found", "dossier de données introuvable"))?
             .join("greener")
             .join("state.json"))
     }
@@ -49,9 +50,9 @@ impl State {
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
         match std::fs::read(&path) {
-            Ok(b) => serde_json::from_slice(&b).with_context(|| format!("état illisible : {}", path.display())),
+            Ok(b) => serde_json::from_slice(&b).with_context(|| tr!("unreadable state: {}", "état illisible : {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("lecture de {}", path.display())),
+            Err(e) => Err(e).with_context(|| tr!("reading {}", "lecture de {}", path.display())),
         }
     }
 
@@ -116,10 +117,10 @@ impl State {
 /// Écrit via un fichier temporaire puis renomme : jamais de fichier à moitié écrit.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().context("chemin sans dossier parent")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("création de {}", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| tr!("creating {}", "création de {}", dir.display()))?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).with_context(|| format!("écriture de {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("écriture de {}", path.display()))?;
+    std::fs::write(&tmp, bytes).with_context(|| tr!("writing {}", "écriture de {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| tr!("writing {}", "écriture de {}", path.display()))?;
     Ok(())
 }
 

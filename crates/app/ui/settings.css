@@ -70,3 +70,4 @@ input[type="text"]:focus { border-color: var(--accent); outline: none; }
 .notif-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg); }
 .notif-status.ok { background: var(--accent-soft); color: var(--accent); }
 .notif-status.bad { background: var(--warn-soft); color: var(--warn); }
+[hidden] { display: none !important; }

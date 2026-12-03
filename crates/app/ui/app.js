@@ -1,10 +1,8 @@
 // Popover Greener : rend le Snapshot envoyé par le backend Rust.
+// Textes : i18n.js (t, setLang, applyI18n), langue donnée par snap.lang.
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const REASON_LABEL = { ReviewRequested: "Revue demandée", Mentioned: "Mentionné", Favorite: "Repos favoris" };
-const REASON_BADGE = { ReviewRequested: "review", Mentioned: "@mention", Favorite: "favori" };
-const CI_TITLE = { Success: "CI verte", Pending: "CI en cours", Failure: "CI rouge", None: "Pas de CI" };
 
 let snap = null;
 let tab = "todo";
@@ -18,17 +16,17 @@ function esc(s) {
 
 function age(iso) {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
-  if (mins < 1) return "à l'instant";
-  if (mins < 60) return `${mins} min`;
-  if (mins < 1440) return `${Math.floor(mins / 60)} h`;
-  return `${Math.floor(mins / 1440)} j`;
+  if (mins < 1) return t("age.now");
+  if (mins < 60) return t("age.min", { n: mins });
+  if (mins < 1440) return t("age.h", { n: Math.floor(mins / 60) });
+  return t("age.d", { n: Math.floor(mins / 1440) });
 }
 
 function since(iso) {
-  if (!iso) return "jamais synchronisé";
+  if (!iso) return t("sync.never");
   const s = Math.floor((Date.now() - new Date(iso)) / 1000);
-  if (s < 60) return `synchro il y a ${s} s`;
-  return `synchro il y a ${Math.floor(s / 60)} min`;
+  if (s < 60) return t("sync.secs", { n: s });
+  return t("sync.mins", { n: Math.floor(s / 60) });
 }
 
 // Regroupement de la liste « À revoir », mémorisé dans ce webview.
@@ -52,7 +50,7 @@ function groups(prs) {
     // Ordre fixe des raisons ; les PRs arrivent déjà triées par le backend.
     const order = ["ReviewRequested", "Mentioned", "Favorite"];
     return order
-      .map((r) => ({ key: r, label: REASON_LABEL[r], mono: false, prs: prs.filter((p) => p.reasons[0] === r) }))
+      .map((r) => ({ key: r, label: t(`reason.${r}`), mono: false, prs: prs.filter((p) => p.reasons[0] === r) }))
       .filter((g) => g.prs.length);
   }
   const keyOf = groupBy === "author" ? (p) => p.author : (p) => p.repo;
@@ -63,7 +61,7 @@ function groups(prs) {
     map.get(k).push(p);
   }
   return [...map.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, "fr", { sensitivity: "base" }))
+    .sort(([a], [b]) => a.localeCompare(b, LANG, { sensitivity: "base" }))
     .map(([k, list]) => ({
       key: k,
       label: groupBy === "author" ? `@${k}` : k,
@@ -73,11 +71,11 @@ function groups(prs) {
 }
 
 function row(pr, muted) {
-  const reasons = pr.reasons.map((r) => `<span class="why ${r}">${REASON_BADGE[r]}</span>`).join("");
+  const reasons = pr.reasons.map((r) => `<span class="why ${r}">${t(`badge.${r}`)}</span>`).join("");
   const actions = muted
-    ? `<button class="btn" data-act="unmute" type="button">Remettre</button>`
-    : `<button class="btn ghost" data-act="mute" type="button" title="Masquer de ma liste">Mute</button>
-       <button class="btn approve" data-act="approve" type="button">Approve</button>`;
+    ? `<button class="btn" data-act="unmute" type="button">${t("btn.unmute")}</button>`
+    : `<button class="btn ghost" data-act="mute" type="button" title="${t("btn.mute.title")}">${t("btn.mute")}</button>
+       <button class="btn approve" data-act="approve" type="button">${t("btn.approve")}</button>`;
   return `
     <div class="pr" data-id="${esc(pr.id)}" data-url="${esc(pr.url)}" title="${esc(pr.title)}">
       <span class="t">${esc(pr.title)}</span>
@@ -85,7 +83,7 @@ function row(pr, muted) {
         <span class="repo" data-ref="${esc(pr.repo)}#${pr.number}">${!muted && groupBy === "repo" ? "" : esc(pr.repo)}#${pr.number}</span>${reasons}
         ${!muted && groupBy === "author" ? "" : `<span>@${esc(pr.author)}</span>`}
         <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span></span>
-        <span title="${CI_TITLE[pr.ci]}"><i class="dot ${pr.ci}"></i>CI</span>
+        <span title="${t(`ci.${pr.ci}`)}"><i class="dot ${pr.ci}"></i>CI</span>
         <span>${age(pr.created_at)}</span>
       </span>
       <span class="actions">${actions}</span>
@@ -94,22 +92,22 @@ function row(pr, muted) {
 
 function renderList() {
   const list = $("list");
-  if (!snap) { list.innerHTML = `<div class="empty">Chargement…</div>`; return; }
+  if (!snap) { list.innerHTML = `<div class="empty">${t("list.loading")}</div>`; return; }
 
   if (tab === "muted") {
     list.innerHTML = snap.muted.length
       ? snap.muted.map((p) => row(p, true)).join("")
-      : `<div class="empty"><b>Aucune PR masquée</b><span>Une PR masquée revient seule si un nouveau commit est poussé.</span></div>`;
+      : `<div class="empty"><b>${t("list.muted.empty.title")}</b><span>${t("list.muted.empty.text")}</span></div>`;
     return;
   }
 
   if (!snap.visible.length) {
     const first = !snap.last_sync;
     list.innerHTML = first && snap.error && !snap.syncing
-      ? `<div class="empty"><b>Synchro impossible</b><span>Nouvel essai automatique au prochain cycle.</span></div>`
+      ? `<div class="empty"><b>${t("list.syncfail.title")}</b><span>${t("list.syncfail.text")}</span></div>`
       : first
-      ? `<div class="empty">Première synchro en cours…</div>`
-      : `<div class="empty"><b>Rien à revoir</b><span>Tout est vert.${snap.favorites ? "" : " Ajoute des repos favoris dans les réglages pour suivre leurs PRs."}</span></div>`;
+      ? `<div class="empty">${t("list.first")}</div>`
+      : `<div class="empty"><b>${t("list.empty.title")}</b><span>${t("list.empty.text")}${snap.favorites ? "" : t("list.empty.nofav")}</span></div>`;
     return;
   }
   list.innerHTML = groups(snap.visible)
@@ -126,26 +124,26 @@ function renderList() {
 function renderBanners() {
   const out = [];
   if (snap?.error) {
-    out.push(`<div class="banner error"><span class="msg">${esc(snap.error)}</span><button class="link" data-banner="retry" type="button">Réessayer</button></div>`);
+    out.push(`<div class="banner error"><span class="msg">${esc(snap.error)}</span><button class="link" data-banner="retry" type="button">${t("banner.retry")}</button></div>`);
   }
   if (snap?.notifications === "denied") {
-    out.push(`<div class="banner warn"><span class="msg">Les notifications sont désactivées pour Greener.</span><button class="link" data-banner="notif" type="button">Activer</button></div>`);
+    out.push(`<div class="banner warn"><span class="msg">${t("banner.notif.denied")}</span><button class="link" data-banner="notif" type="button">${t("banner.notif.enable")}</button></div>`);
   } else if (snap?.notifications === "unavailable") {
-    out.push(`<div class="banner warn"><span class="msg">Notifications indisponibles en mode dev (app non empaquetée).</span></div>`);
+    out.push(`<div class="banner warn"><span class="msg">${t("banner.notif.dev")}</span></div>`);
   }
   $("banners").innerHTML = out.join("");
 }
 
 function renderToasts() {
   const now = Date.now();
-  muteToasts = muteToasts.filter((t) => t.until > now);
+  muteToasts = muteToasts.filter((m) => m.until > now);
   const parts = [];
   for (const p of snap?.pending ?? []) {
     const s = Math.max(0, Math.ceil((new Date(p.deadline) - now) / 1000));
-    parts.push(`<div class="toast"><span class="msg">Approbation de ${esc(p.reference)} dans ${s} s</span><button class="link" data-cancel="${esc(p.id)}" type="button">Annuler</button></div>`);
+    parts.push(`<div class="toast"><span class="msg">${t("toast.approving", { ref: esc(p.reference), n: s })}</span><button class="link" data-cancel="${esc(p.id)}" type="button">${t("toast.undo")}</button></div>`);
   }
-  for (const t of muteToasts) {
-    parts.push(`<div class="toast"><span class="msg">Masquée : ${esc(t.reference)}</span><button class="link" data-unmute="${esc(t.id)}" type="button">Annuler</button></div>`);
+  for (const m of muteToasts) {
+    parts.push(`<div class="toast"><span class="msg">${t("toast.muted", { ref: esc(m.reference) })}</span><button class="link" data-unmute="${esc(m.id)}" type="button">${t("toast.undo")}</button></div>`);
   }
   $("toasts").innerHTML = parts.join("");
 }
@@ -154,16 +152,17 @@ function renderHeader() {
   $("login").textContent = snap?.login ?? "…";
   $("cntTodo").textContent = snap?.visible.length ?? 0;
   $("cntMuted").textContent = snap?.muted.length ?? 0;
-  $("syncLabel").textContent = snap?.syncing ? "synchro…" : since(snap?.last_sync);
+  $("syncLabel").textContent = snap?.syncing ? t("sync.running") : since(snap?.last_sync);
   document.body.classList.toggle("syncing", !!snap?.syncing);
   document.querySelectorAll("[data-group]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.group === groupBy));
   document.querySelector(".group-by").hidden = tab !== "todo";
   $("tabTodo").setAttribute("aria-selected", tab === "todo");
   $("tabMuted").setAttribute("aria-selected", tab === "muted");
-  $("footHint").textContent = tab === "todo" ? "Clic sur une ligne : ouvrir sur GitHub" : "Masquées localement, rien n'est envoyé à GitHub";
+  $("footHint").textContent = t(tab === "todo" ? "foot.todo" : "foot.muted");
 }
 
 function render() {
+  if (snap && snap.lang !== LANG) { setLang(snap.lang); applyI18n(); }
   renderHeader();
   renderBanners();
   renderToasts();
@@ -197,7 +196,7 @@ $("toasts").addEventListener("click", async (e) => {
   const unmute = e.target.closest("[data-unmute]")?.dataset.unmute;
   if (cancel) await invoke("cancel_approve", { id: cancel });
   if (unmute) {
-    muteToasts = muteToasts.filter((t) => t.id !== unmute);
+    muteToasts = muteToasts.filter((m) => m.id !== unmute);
     await invoke("unmute", { id: unmute });
   }
 });
@@ -228,3 +227,5 @@ invoke("snapshot").then((s) => { snap = s; render(); });
 
 // Compte à rebours des toasts et âge « synchro il y a … »
 setInterval(() => { if (snap) { renderHeader(); renderToasts(); } }, 1000);
+
+applyI18n();

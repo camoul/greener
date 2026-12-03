@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Greener</title>
@@ -9,18 +9,18 @@
 <body>
   <header class="head">
     <span class="who"><span class="avatar" aria-hidden="true"></span><span id="login">…</span></span>
-    <button class="sync" id="refresh" type="button" title="Actualiser">
-      <span id="syncLabel">synchro…</span> <span class="spin" aria-hidden="true">⟳</span>
+    <button class="sync" id="refresh" type="button" data-i18n-title="sync.refresh">
+      <span id="syncLabel"></span> <span class="spin" aria-hidden="true">⟳</span>
     </button>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab" role="tab" id="tabTodo" aria-selected="true" type="button">À revoir<span class="n" id="cntTodo">0</span></button>
-    <button class="tab" role="tab" id="tabMuted" aria-selected="false" type="button">Masquées<span class="n" id="cntMuted">0</span></button>
-    <span class="group-by" role="group" aria-label="Grouper par">
-      <button type="button" data-group="repo">Repo</button>
-      <button type="button" data-group="author">Auteur</button>
-      <button type="button" data-group="reason">Raison</button>
+    <button class="tab" role="tab" id="tabTodo" aria-selected="true" type="button"><span data-i18n="tab.todo"></span><span class="n" id="cntTodo">0</span></button>
+    <button class="tab" role="tab" id="tabMuted" aria-selected="false" type="button"><span data-i18n="tab.muted"></span><span class="n" id="cntMuted">0</span></button>
+    <span class="group-by" role="group" data-i18n-aria-label="group.label">
+      <button type="button" data-group="repo" data-i18n="group.repo"></button>
+      <button type="button" data-group="author" data-i18n="group.author"></button>
+      <button type="button" data-group="reason" data-i18n="group.reason"></button>
     </span>
   </nav>
 
@@ -30,13 +30,14 @@
   <main id="list" aria-live="polite"></main>
 
   <footer class="foot">
-    <span id="footHint">Clic sur une ligne : ouvrir sur GitHub</span>
+    <span id="footHint"></span>
     <span class="foot-actions">
-      <button type="button" class="link" id="settings">Réglages</button>
-      <button type="button" class="link" id="quit">Quitter</button>
+      <button type="button" class="link" id="settings" data-i18n="foot.settings"></button>
+      <button type="button" class="link" id="quit" data-i18n="foot.quit"></button>
     </span>
   </footer>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

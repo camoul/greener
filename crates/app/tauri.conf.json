@@ -32,21 +32,31 @@
     "active": true,
     "targets": [
       "app",
+      "dmg",
       "deb",
-      "appimage"
+      "rpm",
+      "appimage",
+      "nsis",
+      "msi"
     ],
     "category": "DeveloperTool",
-    "shortDescription": "Approuver ou masquer les PRs GitHub depuis la barre des menus",
+    "shortDescription": "Approve or mute GitHub PRs from the menu bar",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
+      "icons/icon.ico",
       "icons/icon.png"
     ],
     "macOS": {
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }

@@ -1,4 +1,5 @@
 // Réglages Greener : chaque modification est enregistrée aussitôt.
+// Textes : i18n.js (t, setLang, applyI18n), langue donnée par view.config.language.
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -45,14 +46,15 @@ async function save(mutate) {
 // --- rendu ------------------------------------------------------------------
 
 function renderGeneral() {
-  $("login").textContent = view.login ?? (view.token_error ? "Non connecté" : "…");
+  $("login").textContent = view.login ?? (view.token_error ? t("acct.signedout") : "…");
   const src = view.token_source;
-  $("tokenSource").textContent = !src ? "" : src.kind === "gh_cli" ? "Token lu via le CLI gh" : `Token lu dans la variable ${src.name}`;
+  $("tokenSource").textContent = !src ? "" : src.kind === "gh_cli" ? t("acct.via.gh") : t("acct.via.env", { name: src.name });
   const ok = !view.token_error;
-  $("acctStatus").textContent = ok ? "Connecté" : "Déconnecté";
+  $("acctStatus").textContent = t(ok ? "acct.ok" : "acct.ko");
   $("acctStatus").classList.toggle("bad", !ok);
   $("tokenError").hidden = ok;
   $("tokenError").textContent = view.token_error ?? "";
+  $("language").value = view.config.language;
   $("autostart").checked = view.autostart;
   const iv = $("interval");
   const val = String(view.config.poll_interval_secs);
@@ -70,7 +72,7 @@ function renderList(el, items, kind) {
     const label = kind === "fav"
       ? `<a href="#" data-open="https://github.com/${esc(x)}/pulls">${esc(x)}</a>`
       : `<span>${esc(x)}</span>`;
-    return `<div class="item">${label}<button type="button" class="remove" data-remove-${kind}="${esc(x)}" title="Retirer" aria-label="Retirer ${esc(x)}">×</button></div>`;
+    return `<div class="item">${label}<button type="button" class="remove" data-remove-${kind}="${esc(x)}" title="${t("remove")}" aria-label="${t("remove.x", { x: esc(x) })}">×</button></div>`;
   }).join("");
 }
 
@@ -94,19 +96,26 @@ function renderNotifications() {
   const el = $("notifStatus");
   const p = view.notifications;
   const map = {
-    granted: ["ok", "Notifications autorisées.", false],
-    denied: ["bad", "Notifications désactivées pour Greener dans les réglages du système.", true],
-    unavailable: ["bad", "Notifications indisponibles : l'app ne tourne pas depuis son bundle (mode dev).", false],
-    unknown: ["", "Autorisation des notifications en attente.", true],
+    granted: ["ok", false],
+    denied: ["bad", true],
+    unavailable: ["bad", false],
+    unknown: ["", true],
   };
-  const [cls, text, button] = map[p] ?? map.unknown;
+  const key = map[p] ? p : "unknown";
+  const [cls, button] = map[key];
+  const text = t(`notif.${key}`);
   el.className = `notif-status ${cls}`;
-  el.innerHTML = `<span>${text}</span>${button ? `<button type="button" class="btn" id="openNotif">Ouvrir les réglages du système</button>` : ""}`;
+  el.innerHTML = `<span>${text}</span>${button ? `<button type="button" class="btn" id="openNotif">${t("notif.open")}</button>` : ""}`;
   if (document.activeElement !== $("approveComment")) $("approveComment").value = view.config.approve_comment ?? "";
 }
 
 function render() {
   if (!view) return;
+  if (view.config.language !== LANG) {
+    setLang(view.config.language);
+    applyI18n();
+    document.title = t("settings.title");
+  }
   renderGeneral();
   renderSwitches();
   renderSources();
@@ -121,6 +130,7 @@ document.querySelector(".side").addEventListener("click", (e) => {
   if (!b) return;
   document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("on", n === b));
   document.querySelectorAll(".pane").forEach((p) => { p.hidden = p.id !== `pane-${b.dataset.pane}`; });
+  document.querySelector("main").scrollTop = 0;
 });
 
 // --- interactions -------------------------------------------------------------
@@ -130,11 +140,13 @@ document.addEventListener("change", (e) => {
   if (key) save((c) => setKey(c, key, e.target.checked));
 });
 
+$("language").addEventListener("change", (e) => save((c) => { c.language = e.target.value; }));
+
 $("interval").addEventListener("change", (e) => save((c) => { c.poll_interval_secs = Number(e.target.value); }));
 
 $("autostart").addEventListener("change", async (e) => {
   try { view.autostart = await invoke("set_autostart", { enabled: e.target.checked }); }
-  catch (err) { view.autostart = !e.target.checked; alertInline("tokenError", `Lancement au démarrage : ${err}`); }
+  catch (err) { view.autostart = !e.target.checked; alertInline("tokenError", t("autostart.error", { err })); }
   render();
 });
 
@@ -148,11 +160,11 @@ $("favForm").addEventListener("submit", async (e) => {
   const input = $("favInput"), btn = $("favAdd"), err = $("favError");
   const raw = input.value.trim();
   if (!raw) return;
-  btn.disabled = true; btn.textContent = "Vérification…"; err.hidden = true;
+  btn.disabled = true; btn.textContent = t("fav.checking"); err.hidden = true;
   try {
     const exact = await invoke("check_repo", { repo: raw });
     if (view.config.favorites.some((f) => f.toLowerCase() === exact.toLowerCase())) {
-      alertInline("favError", `${exact} est déjà dans les favoris.`);
+      alertInline("favError", t("fav.dup", { repo: exact }));
     } else {
       const problem = await save((c) => c.favorites.push(exact));
       if (problem) alertInline("favError", problem); else input.value = "";
@@ -160,7 +172,7 @@ $("favForm").addEventListener("submit", async (e) => {
   } catch (ex) {
     alertInline("favError", String(ex));
   } finally {
-    btn.disabled = false; btn.textContent = "Ajouter";
+    btn.disabled = false; btn.textContent = t("add");
   }
 });
 
@@ -215,3 +227,5 @@ listen("snapshot", (e) => {
 });
 
 invoke("get_settings").then((v) => { view = v; render(); });
+
+applyI18n();

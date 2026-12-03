@@ -3,7 +3,7 @@
 //! L'identifiant de chaque notification est l'ID GraphQL de la PR : c'est ce
 //! qui revient quand l'utilisateur clique sur un bouton.
 
-use greener_core::PullRequest;
+use greener_core::{PullRequest, tr};
 use serde::Serialize;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -13,6 +13,8 @@ use tauri::AppHandle;
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(windows)]
+mod windows;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,6 +79,8 @@ pub fn init(app: AppHandle) {
     mac::init();
     #[cfg(target_os = "linux")]
     linux::init();
+    #[cfg(windows)]
+    windows::init();
 }
 
 pub fn show_pr(pr: &PullRequest) {
@@ -86,14 +90,19 @@ pub fn show_pr(pr: &PullRequest) {
     mac::post(&pr.id, &title, &subtitle, &pr.title, true);
     #[cfg(target_os = "linux")]
     linux::post(&pr.id, &title, &format!("{}\n{subtitle}", pr.title), true);
+    #[cfg(windows)]
+    windows::post(&pr.id, &title, &pr.title, &subtitle, true);
 }
 
 pub fn show_summary(count: usize) {
-    let title = format!("{count} nouvelles PRs à revoir");
+    let title = tr!("{count} new PRs to review", "{count} nouvelles PRs à revoir");
+    let hint = greener_core::i18n::pick("Click to open the list", "Clique pour ouvrir la liste");
     #[cfg(target_os = "macos")]
-    mac::post(SUMMARY_ID, &title, "", "Clique pour ouvrir la liste", false);
+    mac::post(SUMMARY_ID, &title, "", hint, false);
     #[cfg(target_os = "linux")]
-    linux::post(SUMMARY_ID, &title, "Clique pour ouvrir la liste", false);
+    linux::post(SUMMARY_ID, &title, hint, false);
+    #[cfg(windows)]
+    windows::post(SUMMARY_ID, &title, hint, "", false);
 }
 
 pub fn open_system_settings() {
@@ -101,4 +110,6 @@ pub fn open_system_settings() {
     let _ = std::process::Command::new("open")
         .arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
         .spawn();
+    #[cfg(windows)]
+    windows::open_settings();
 }

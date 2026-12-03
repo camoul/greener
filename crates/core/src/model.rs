@@ -1,3 +1,4 @@
+use crate::tr;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,10 +15,11 @@ pub enum Reason {
 
 impl Reason {
     pub fn label(self) -> &'static str {
+        use crate::i18n::pick;
         match self {
-            Reason::ReviewRequested => "Revue demandée",
-            Reason::Mentioned => "Mentionné",
-            Reason::Favorite => "Repos favoris",
+            Reason::ReviewRequested => pick("Review requested", "Revue demandée"),
+            Reason::Mentioned => pick("Mentioned", "Mentionné"),
+            Reason::Favorite => pick("Favorite repos", "Repos favoris"),
         }
     }
 }
@@ -102,21 +104,21 @@ impl FromStr for PrRef {
             let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
             match parts.as_slice() {
                 [owner, name, "pull", n, ..] => (format!("{owner}/{name}"), *n),
-                _ => bail!("URL de PR non reconnue : {s}"),
+                _ => bail!(tr!("unrecognized PR URL: {s}", "URL de PR non reconnue : {s}")),
             }
         } else {
             let (repo, n) = s
                 .split_once('#')
-                .with_context(|| format!("format attendu owner/repo#123, reçu : {s}"))?;
+                .with_context(|| tr!("expected owner/repo#123, got: {s}", "format attendu owner/repo#123, reçu : {s}"))?;
             (repo.to_string(), n)
         };
         let (owner, name) = repo
             .split_once('/')
             .filter(|(o, n)| !o.is_empty() && !n.is_empty() && !n.contains('/'))
-            .with_context(|| format!("repo invalide : {repo}"))?;
+            .with_context(|| tr!("invalid repo: {repo}", "repo invalide : {repo}"))?;
         let number = number
             .parse()
-            .with_context(|| format!("numéro de PR invalide : {number}"))?;
+            .with_context(|| tr!("invalid PR number: {number}", "numéro de PR invalide : {number}"))?;
         Ok(PrRef { owner: owner.into(), name: name.into(), number })
     }
 }
@@ -127,14 +129,14 @@ impl fmt::Display for PrRef {
     }
 }
 
-/// « 12 min », « 3 h », « 2 j » : l'âge affiché dans la liste.
+/// « 12 min », « 3 h », « 2 d » : l'âge affiché dans la liste.
 pub fn human_age(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let mins = (now - since).num_minutes().max(0);
     match mins {
-        0 => "à l'instant".into(),
+        0 => tr!("just now", "à l'instant"),
         1..=59 => format!("{mins} min"),
         60..=1439 => format!("{} h", mins / 60),
-        _ => format!("{} j", mins / 1440),
+        _ => tr!("{} d", "{} j", mins / 1440),
     }
 }
 
@@ -166,6 +168,6 @@ mod tests {
         let now = Utc::now();
         assert_eq!(human_age(now - chrono::Duration::minutes(12), now), "12 min");
         assert_eq!(human_age(now - chrono::Duration::hours(3), now), "3 h");
-        assert_eq!(human_age(now - chrono::Duration::days(2), now), "2 j");
+        assert_eq!(human_age(now - chrono::Duration::days(2), now), "2 d");
     }
 }

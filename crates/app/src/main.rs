@@ -1,4 +1,4 @@
-//! Greener : app de barre des menus (macOS) / zone de notification (Linux).
+//! Greener : app de barre des menus (macOS) / zone de notification (Linux, Windows).
 //!
 //! - un poller interroge GitHub toutes les N secondes via `greener-core`
 //! - l'icône affiche le nombre de PRs à revoir, un clic ouvre le popover
@@ -15,7 +15,8 @@ use chrono::{DateTime, Utc};
 use greener_core::config::Config;
 use greener_core::github::Client;
 use greener_core::store::State;
-use greener_core::{PullRequest, auth, feed};
+use greener_core::i18n::{self, Lang, pick};
+use greener_core::{PullRequest, auth, feed, tr};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -93,6 +94,7 @@ struct Snapshot {
     syncing: bool,
     notifications: notify::Permission,
     favorites: usize,
+    lang: Lang,
 }
 
 impl Inner {
@@ -116,6 +118,7 @@ impl Inner {
             syncing: self.syncing,
             notifications: notify::permission(),
             favorites: self.config.favorites.len(),
+            lang: self.config.language,
         }
     }
 
@@ -135,13 +138,32 @@ fn publish(app: &AppHandle) {
         let n = snap.visible.len();
         let _ = tray.set_title(if n > 0 { Some(n.to_string()) } else { None });
         let tip = match (&snap.error, n) {
-            (Some(e), _) => format!("Greener : {e}"),
-            (None, 0) => "Greener : rien à revoir".into(),
-            (None, n) => format!("Greener : {n} PR(s) à revoir"),
+            (Some(e), _) => format!("Greener: {e}"),
+            (None, 0) => tr!("Greener: nothing to review", "Greener : rien à revoir"),
+            (None, n) => tr!("Greener: {n} PR(s) to review", "Greener : {n} PR(s) à revoir"),
         };
         let _ = tray.set_tooltip(Some(tip));
     }
     let _ = app.emit("snapshot", snap);
+}
+
+/// Menu de l'icône, dans la langue courante.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let open = MenuItem::with_id(app, "open", pick("Show PRs", "Afficher les PRs"), true, None::<&str>)?;
+    let refresh = MenuItem::with_id(app, "refresh", pick("Refresh", "Actualiser"), true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", pick("Settings…", "Réglages…"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", pick("Quit Greener", "Quitter Greener"), true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(app, &[&open, &refresh, &settings, &sep, &quit])
+}
+
+/// Applique une nouvelle langue au processus, au menu de l'icône et aux fenêtres.
+fn apply_lang(app: &AppHandle, lang: Lang) {
+    i18n::set_lang(lang);
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    settings::retitle(app);
 }
 
 fn client(app: &AppHandle) -> anyhow::Result<Client> {
@@ -241,7 +263,7 @@ async fn send_approve(app: &AppHandle, pr: PullRequest) {
         inner.pending.remove(&pr.id);
         match res {
             Ok(()) => inner.visible.retain(|p| p.id != pr.id),
-            Err(e) => inner.error = Some(format!("Approbation de {} échouée : {e:#}", pr.reference())),
+            Err(e) => inner.error = Some(tr!("Approving {} failed: {e:#}", "Approbation de {} échouée : {e:#}", pr.reference())),
         }
     }
     publish(app);
@@ -288,7 +310,7 @@ fn approve(app: AppHandle, id: String) -> Result<(), String> {
     if inner.pending.contains_key(&id) {
         return Ok(());
     }
-    let pr = inner.find(&id).ok_or("PR introuvable")?;
+    let pr = inner.find(&id).ok_or_else(|| tr!("PR not found", "PR introuvable"))?;
     let app2 = app.clone();
     let pr2 = pr.clone();
     let task = tauri::async_runtime::spawn(async move {
@@ -337,7 +359,7 @@ fn unmute(app: AppHandle, id: String) {
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     if !url.starts_with("https://github.com/") {
-        return Err("URL refusée".into());
+        return Err(tr!("URL rejected", "URL refusée"));
     }
     hide_popover(&app);
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
@@ -393,7 +415,8 @@ pub fn show_popover(app: &AppHandle) {
 /// Place le popover juste sous l'icône, centré, sans déborder de l'écran.
 /// Un panneau au niveau « menu » n'est pas repoussé sous la barre des menus par
 /// macOS : la position doit donc être juste. Sans position d'icône connue
-/// (Linux/AppIndicator, ou ouverture depuis une notification) : coin haut droit.
+/// (Linux/AppIndicator, ou ouverture depuis une notification) : coin haut droit,
+/// bas droit sous Windows.
 fn position_popover(app: &AppHandle, w: &tauri::WebviewWindow) {
     const GAP: f64 = 6.0; // points
     let Ok(size) = w.outer_size() else { return };
@@ -418,8 +441,13 @@ fn position_popover(app: &AppHandle, w: &tauri::WebviewWindow) {
     let right = left + wa.size.width as f64;
     let bottom = top + wa.size.height as f64;
 
+    // Barre en haut (macOS, GNOME) : sous l'icône. Barre des tâches en bas
+    // (Windows, KDE) : au-dessus de l'icône.
+    let mid = monitor.position().y as f64 + monitor.size().height as f64 / 2.0;
     let (x, y) = match tray {
+        Some(t) if t.y > mid => (t.x + t.w / 2.0 - ww / 2.0, (t.y - wh - gap).min(bottom - wh - gap)),
         Some(t) => (t.x + t.w / 2.0 - ww / 2.0, (t.y + t.h + gap).max(top + gap)),
+        None if cfg!(windows) => (right - ww - gap * 2.0, bottom - wh - gap),
         None => (right - ww - gap * 2.0, top + gap),
     };
     let x = x.clamp(left + gap, (right - ww - gap).max(left + gap));
@@ -446,6 +474,7 @@ fn main() {
         eprintln!("[greener] config ignorée : {e:#}");
         Config::default()
     });
+    i18n::set_lang(config.language);
     let saved = State::load().unwrap_or_else(|e| {
         eprintln!("[greener] état ignoré : {e:#}");
         State::default()
@@ -487,12 +516,7 @@ fn main() {
 
             let handle = app.handle().clone();
 
-            let open = MenuItem::with_id(app, "open", "Afficher les PRs", true, None::<&str>)?;
-            let refresh = MenuItem::with_id(app, "refresh", "Actualiser", true, None::<&str>)?;
-            let settings = MenuItem::with_id(app, "settings", "Réglages…", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quitter Greener", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &refresh, &settings, &sep, &quit])?;
+            let menu = tray_menu(&handle)?;
 
             // macOS : silhouette monochrome adaptée au thème de la barre des menus.
             // Linux : icône couleur, une silhouette noire disparaîtrait sur un panneau sombre.

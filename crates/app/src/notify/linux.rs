@@ -20,7 +20,7 @@ pub fn init() {
 
 pub fn post(id: &str, title: &str, body: &str, with_actions: bool) {
     let mut n = Notification::new();
-    n.appname("Greener").summary(title).body(body).action("default", "Ouvrir");
+    n.appname("Greener").summary(title).body(body).action("default", greener_core::i18n::pick("Open", "Ouvrir"));
     if with_actions {
         n.action("approve", "Approve").action("mute", "Mute");
     }

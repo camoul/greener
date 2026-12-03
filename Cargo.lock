@@ -1551,6 +1551,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-opener",
+ "tauri-winrt-notification",
  "tokio",
 ]
 

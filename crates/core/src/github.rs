@@ -1,4 +1,5 @@
 use crate::model::{CiState, PrRef, PullRequest};
+use crate::tr;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -63,26 +64,33 @@ impl Client {
             .json(&json!({ "query": query, "variables": variables }))
             .send()
             .await
-            .map_err(|e| Failure::Transient(anyhow!(e).context("GitHub injoignable")))?;
+            .map_err(|e| Failure::Transient(anyhow!(e).context(tr!("GitHub unreachable", "GitHub injoignable"))))?;
         let status = resp.status();
         let text = resp
             .text()
             .await
-            .map_err(|e| Failure::Transient(anyhow!(e).context("réponse GitHub interrompue")))?;
+            .map_err(|e| Failure::Transient(anyhow!(e).context(tr!("GitHub response interrupted", "réponse GitHub interrompue"))))?;
         if status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(Failure::Fatal(anyhow!("token GitHub refusé (401). Lance `gh auth refresh`.")));
+            return Err(Failure::Fatal(anyhow!(tr!(
+                "GitHub token rejected (401). Run `gh auth refresh`.",
+                "token GitHub refusé (401). Lance `gh auth refresh`."
+            ))));
         }
         if status.is_server_error() {
-            return Err(Failure::Transient(anyhow!("GitHub indisponible ({status})")));
+            return Err(Failure::Transient(anyhow!(tr!("GitHub unavailable ({status})", "GitHub indisponible ({status})"))));
         }
         let body: Value = serde_json::from_str(&text).map_err(|_| {
             let snippet: String = text.chars().take(120).collect();
-            let e = anyhow!("réponse GitHub inattendue ({status}) : {:?}", snippet.trim());
+            let e = anyhow!(tr!(
+                "unexpected GitHub response ({status}): {:?}",
+                "réponse GitHub inattendue ({status}) : {:?}",
+                snippet.trim()
+            ));
             if text.trim().is_empty() { Failure::Transient(e) } else { Failure::Fatal(e) }
         })?;
         if !status.is_success() {
             let msg = body["message"].as_str().unwrap_or("?");
-            return Err(Failure::Fatal(anyhow!("GitHub a répondu {status} : {msg}")));
+            return Err(Failure::Fatal(anyhow!(tr!("GitHub replied {status}: {msg}", "GitHub a répondu {status} : {msg}"))));
         }
         Ok(body)
     }
@@ -90,9 +98,9 @@ impl Client {
     fn data<T: DeserializeOwned>(body: Value) -> Result<T> {
         if let Some(errors) = body["errors"].as_array().filter(|e| !e.is_empty()) {
             let msgs: Vec<&str> = errors.iter().filter_map(|e| e["message"].as_str()).collect();
-            bail!("erreur GitHub : {}", msgs.join(" ; "));
+            bail!(tr!("GitHub error: {}", "erreur GitHub : {}", msgs.join("; ")));
         }
-        serde_json::from_value(body["data"].clone()).context("réponse GitHub inattendue")
+        serde_json::from_value(body["data"].clone()).context(tr!("unexpected GitHub response", "réponse GitHub inattendue"))
     }
 
     pub async fn viewer_login(&self) -> Result<String> {
@@ -100,7 +108,7 @@ impl Client {
         data["viewer"]["login"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| anyhow!("login introuvable"))
+            .ok_or_else(|| anyhow!(tr!("login not found", "login introuvable")))
     }
 
     /// Recherche de PRs (jusqu'à 50 résultats, les plus récemment mises à jour). Les raisons sont ajoutées par l'appelant.
@@ -128,7 +136,7 @@ impl Client {
             .await?;
         let node = &data["repository"]["pullRequest"];
         if node.is_null() {
-            bail!("PR introuvable : {r}");
+            bail!(tr!("PR not found: {r}", "PR introuvable : {r}"));
         }
         Ok(serde_json::from_value::<RawPr>(node.clone())?.into())
     }
@@ -163,7 +171,10 @@ impl Client {
         let data: Value = self.mutate(query, json!({ "id": pr_id, "body": body })).await?;
         match data["addPullRequestReview"]["pullRequestReview"]["state"].as_str() {
             Some("APPROVED") => Ok(()),
-            other => bail!("approbation non confirmée par GitHub (état : {other:?})"),
+            other => bail!(tr!(
+                "approval not confirmed by GitHub (state: {other:?})",
+                "approbation non confirmée par GitHub (état : {other:?})"
+            )),
         }
     }
 }

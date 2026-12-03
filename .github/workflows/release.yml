@@ -1,0 +1,71 @@
+# Release : pousser un tag v<version> (ex. v0.2.0) publie une release GitHub
+# avec les paquets de toutes les plateformes.
+#
+# Avant le tag, mettre la même version dans Cargo.toml (workspace),
+# crates/app/tauri.conf.json et packaging/arch/PKGBUILD : le job `version`
+# refuse la release sinon.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Le tag correspond à la version des fichiers
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          cargo=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          tauri=$(jq -r .version crates/app/tauri.conf.json)
+          arch=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
+          echo "tag=$tag Cargo.toml=$cargo tauri.conf.json=$tauri PKGBUILD=$arch"
+          [ "$tag" = "$cargo" ] && [ "$tag" = "$tauri" ] && [ "$tag" = "$arch" ] || {
+            echo "::error::Versions différentes : mets $tag partout avant de taguer."
+            exit 1
+          }
+
+  test:
+    needs: version
+    uses: ./.github/workflows/test.yml
+
+  package:
+    needs: test
+    uses: ./.github/workflows/package.yml
+
+  publish:
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            | Système | Fichier |
+            |---|---|
+            | macOS Apple Silicon | `Greener_*_aarch64.dmg` |
+            | macOS Intel | `Greener_*_x64.dmg` |
+            | Windows | `Greener_*_x64-setup.exe` ou `Greener_*_x64_en-US.msi` |
+            | Debian, Ubuntu | `Greener_*_amd64.deb` / `Greener_*_arm64.deb` |
+            | Fedora, openSUSE | `Greener-*.x86_64.rpm` / `Greener-*.aarch64.rpm` |
+            | Arch | `greener-*-x86_64.pkg.tar.zst` (`sudo pacman -U`) |
+            | Autres Linux | `Greener_*.AppImage` |
+
+            Paquets non signés.
+            - macOS : après installation, lancer une fois `xattr -dr com.apple.quarantine /Applications/Greener.app`
+            - Windows : SmartScreen affiche un avertissement, « Informations complémentaires » puis « Exécuter quand même »

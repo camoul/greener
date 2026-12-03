@@ -1,18 +1,14 @@
-# Build Greener pour macOS (Apple Silicon, Intel), Linux (x86_64, ARM64) et Arch (x86_64).
-# - push sur main / PR : tests + build des 4 cibles, paquets en artefacts
-# - tag v* (ex. v0.1.0) : idem + release GitHub avec les paquets
-name: build
+# Construit les paquets de Greener pour chaque système et distribution.
+# Workflow réutilisable : appelé par ci.yml (push, PR) et release.yml (tags v*).
+#
+#   macOS    Apple Silicon, Intel      .dmg, .app.zip
+#   Windows  x86_64                    installeur .exe (NSIS), .msi
+#   Linux    x86_64, ARM64             .deb (Debian, Ubuntu), .rpm (Fedora, openSUSE), .AppImage (toutes)
+#   Arch     x86_64                    .pkg.tar.zst (makepkg)
+name: package
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 env:
   RUST_VERSION: "1.100.1"
@@ -20,25 +16,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Dépendances système (webkit, appindicator)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-
   build:
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -53,17 +31,22 @@ jobs:
             packager: tauri
             target: x86_64-apple-darwin
             bundles: app,dmg
+          - name: windows-x86_64
+            runner: windows-latest
+            packager: tauri
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
           - name: linux-x86_64
             runner: ubuntu-22.04
             packager: tauri
             target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
+            bundles: deb,rpm,appimage
           - name: linux-aarch64
             runner: ubuntu-22.04-arm
             packager: tauri
             target: aarch64-unknown-linux-gnu
-            bundles: deb,appimage
-          # Paquet pacman (.pkg.tar.zst) : makepkg dans un conteneur Arch.
+            bundles: deb,rpm,appimage
+          # Paquet pacman : makepkg dans un conteneur Arch.
           - name: arch-x86_64
             runner: ubuntu-22.04
             container: archlinux:base-devel
@@ -113,6 +96,7 @@ jobs:
       - name: Build Tauri
         if: matrix.packager == 'tauri'
         working-directory: crates/app
+        shell: bash
         env:
           # linuxdeploy (AppImage) sans FUSE
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -136,7 +120,10 @@ jobs:
             cp packaging/arch/out/*.pkg.tar.zst out/
           else
             B=target/${{ matrix.target }}/release/bundle
-            for f in $B/dmg/*.dmg $B/deb/*.deb $B/appimage/*.AppImage; do cp "$f" out/; done
+            for f in $B/dmg/*.dmg $B/deb/*.deb $B/rpm/*.rpm $B/appimage/*.AppImage \
+                     $B/nsis/*.exe $B/msi/*.msi; do
+              cp "$f" out/
+            done
             # Le .app est un dossier : on le zippe en conservant les attributs macOS.
             for a in $B/macos/*.app; do
               ditto -c -k --keepParent "$a" "out/Greener_${{ matrix.name }}.app.zip"
@@ -149,23 +136,3 @@ jobs:
           name: greener-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-          body: |
-            Paquets non signés par un compte développeur Apple.
-            macOS : après installation, lancer une fois
-            `xattr -dr com.apple.quarantine /Applications/Greener.app`
