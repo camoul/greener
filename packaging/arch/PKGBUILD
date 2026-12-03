@@ -1,0 +1,38 @@
+# Paquet Arch Linux de Greener, compilé depuis ce dépôt.
+#   cd packaging/arch && makepkg -si
+# Le dépôt est privé : pas de source distante, on compile la copie locale.
+pkgname=greener
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Approuver ou masquer les PRs GitHub depuis la zone de notification"
+arch=('x86_64' 'aarch64')
+url="https://github.com/camoul/greener"
+license=('LicenseRef-proprietary')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'dbus' 'hicolor-icon-theme')
+makedepends=('rust' 'nodejs' 'npm')
+optdepends=('github-cli: connexion à GitHub via gh auth login')
+# LTO de makepkg inutile (Cargo optimise déjà) ; pas de paquet de debug.
+options=('!lto' '!debug')
+
+_root="$startdir/../.."
+
+prepare() {
+  cd "$_root/crates/app"
+  npm ci --no-fund --no-audit
+}
+
+build() {
+  cd "$_root/crates/app"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  # Binaire seul (assets web embarqués) : le paquet est fait par package().
+  npx tauri build --no-bundle
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/greener-app" "$pkgdir/usr/bin/greener-app"
+  install -Dm644 "$_root/packaging/linux/greener.desktop" "$pkgdir/usr/share/applications/greener.desktop"
+  install -Dm644 "$_root/crates/app/icons/32x32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/greener.png"
+  install -Dm644 "$_root/crates/app/icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/greener.png"
+  install -Dm644 "$_root/crates/app/icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/greener.png"
+  install -Dm644 "$_root/crates/app/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/greener.png"
+}

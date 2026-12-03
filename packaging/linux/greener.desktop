@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Greener
+GenericName=Revue de PRs GitHub
+Comment=Approuver ou masquer les PRs GitHub depuis la zone de notification
+Exec=greener-app
+Icon=greener
+Terminal=false
+Categories=Development;
+Keywords=github;pull request;review;
+StartupNotify=false

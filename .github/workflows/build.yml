@@ -1,4 +1,4 @@
-# Build Greener pour macOS (Apple Silicon, Intel) et Linux (x86_64, ARM64).
+# Build Greener pour macOS (Apple Silicon, Intel), Linux (x86_64, ARM64) et Arch (x86_64).
 # - push sur main / PR : tests + build des 4 cibles, paquets en artefacts
 # - tag v* (ex. v0.1.0) : idem + release GitHub avec les paquets
 name: build
@@ -44,11 +44,11 @@ jobs:
       matrix:
         include:
           - name: macos-aarch64
-            runner: macos-14
+            runner: macos-latest
             target: aarch64-apple-darwin
             bundles: app,dmg
           - name: macos-x86_64
-            runner: macos-14
+            runner: macos-latest
             target: x86_64-apple-darwin
             bundles: app,dmg
           - name: linux-x86_64
@@ -115,9 +115,32 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # Paquet pacman (.pkg.tar.zst) compilé avec makepkg dans un conteneur Arch.
+  arch:
+    needs: test
+    name: build (arch-x86_64)
+    runs-on: ubuntu-22.04
+    container: archlinux:base-devel
+    steps:
+      - name: Dépendances Arch
+        run: |
+          pacman -Syu --noconfirm --needed git rust nodejs npm webkit2gtk-4.1 gtk3 \
+            libayatana-appindicator dbus hicolor-icon-theme
+      - uses: actions/checkout@v4
+      - name: makepkg
+        run: |
+          useradd -m builder
+          chown -R builder .
+          su builder -c "cd packaging/arch && PKGDEST=\$PWD/out makepkg -f --noconfirm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: greener-arch-x86_64
+          path: packaging/arch/out/*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, arch]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
