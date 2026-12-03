@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Greener</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="head">
+    <span class="who"><span class="avatar" aria-hidden="true"></span><span id="login">…</span></span>
+    <button class="sync" id="refresh" type="button" title="Actualiser">
+      <span id="syncLabel">synchro…</span> <span class="spin" aria-hidden="true">⟳</span>
+    </button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tabTodo" aria-selected="true" type="button">À revoir<span class="n" id="cntTodo">0</span></button>
+    <button class="tab" role="tab" id="tabMuted" aria-selected="false" type="button">Masquées<span class="n" id="cntMuted">0</span></button>
+  </nav>
+
+  <div id="banners"></div>
+  <div id="toasts"></div>
+
+  <main id="list" aria-live="polite"></main>
+
+  <footer class="foot">
+    <span id="footHint">Clic sur une ligne : ouvrir sur GitHub</span>
+    <span class="foot-actions">
+      <button type="button" class="link" id="settings">Réglages</button>
+      <button type="button" class="link" id="quit">Quitter</button>
+    </span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

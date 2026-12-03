@@ -30,7 +30,32 @@ impl Client {
         Ok(Client { http, token: token.into() })
     }
 
-    async fn graphql<T: DeserializeOwned>(&self, query: &str, variables: Value) -> Result<T> {
+    /// Lectures : réessaie sur les erreurs temporaires (5xx, timeout, réponse vide).
+    async fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> Result<T> {
+        const BACKOFF: [u64; 2] = [1, 3];
+        let mut attempt = 0;
+        loop {
+            match self.send(query, &variables).await {
+                Err(Failure::Transient(e)) if attempt < BACKOFF.len() => {
+                    eprintln!("[greener] GitHub, erreur temporaire, nouvel essai : {e:#}");
+                    tokio::time::sleep(std::time::Duration::from_secs(BACKOFF[attempt])).await;
+                    attempt += 1;
+                }
+                Err(Failure::Transient(e) | Failure::Fatal(e)) => return Err(e),
+                Ok(body) => return Self::data(body),
+            }
+        }
+    }
+
+    /// Écritures : un seul essai, pour ne jamais envoyer une approbation deux fois.
+    async fn mutate<T: DeserializeOwned>(&self, query: &str, variables: Value) -> Result<T> {
+        match self.send(query, &variables).await {
+            Ok(body) => Self::data(body),
+            Err(Failure::Transient(e) | Failure::Fatal(e)) => Err(e),
+        }
+    }
+
+    async fn send(&self, query: &str, variables: &Value) -> std::result::Result<Value, Failure> {
         let resp = self
             .http
             .post(ENDPOINT)
@@ -38,15 +63,31 @@ impl Client {
             .json(&json!({ "query": query, "variables": variables }))
             .send()
             .await
-            .context("GitHub injoignable")?;
+            .map_err(|e| Failure::Transient(anyhow!(e).context("GitHub injoignable")))?;
         let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| Failure::Transient(anyhow!(e).context("réponse GitHub interrompue")))?;
         if status == reqwest::StatusCode::UNAUTHORIZED {
-            bail!("token GitHub refusé (401). Lance `gh auth refresh`.");
+            return Err(Failure::Fatal(anyhow!("token GitHub refusé (401). Lance `gh auth refresh`.")));
         }
-        let body: Value = resp.json().await.context("réponse GitHub illisible")?;
+        if status.is_server_error() {
+            return Err(Failure::Transient(anyhow!("GitHub indisponible ({status})")));
+        }
+        let body: Value = serde_json::from_str(&text).map_err(|_| {
+            let snippet: String = text.chars().take(120).collect();
+            let e = anyhow!("réponse GitHub inattendue ({status}) : {:?}", snippet.trim());
+            if text.trim().is_empty() { Failure::Transient(e) } else { Failure::Fatal(e) }
+        })?;
         if !status.is_success() {
-            bail!("GitHub a répondu {status} : {}", body["message"].as_str().unwrap_or("?"));
+            let msg = body["message"].as_str().unwrap_or("?");
+            return Err(Failure::Fatal(anyhow!("GitHub a répondu {status} : {msg}")));
         }
+        Ok(body)
+    }
+
+    fn data<T: DeserializeOwned>(body: Value) -> Result<T> {
         if let Some(errors) = body["errors"].as_array().filter(|e| !e.is_empty()) {
             let msgs: Vec<&str> = errors.iter().filter_map(|e| e["message"].as_str()).collect();
             bail!("erreur GitHub : {}", msgs.join(" ; "));
@@ -55,19 +96,19 @@ impl Client {
     }
 
     pub async fn viewer_login(&self) -> Result<String> {
-        let data: Value = self.graphql("query { viewer { login } }", json!({})).await?;
+        let data: Value = self.query("query { viewer { login } }", json!({})).await?;
         data["viewer"]["login"]
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| anyhow!("login introuvable"))
     }
 
-    /// Recherche de PRs (jusqu'à 100 résultats). Les raisons sont ajoutées par l'appelant.
+    /// Recherche de PRs (jusqu'à 50 résultats, les plus récemment mises à jour). Les raisons sont ajoutées par l'appelant.
     pub async fn search_prs(&self, q: &str) -> Result<Vec<PullRequest>> {
         let query = format!(
-            "query($q: String!) {{ search(query: $q, type: ISSUE, first: 100) {{ nodes {{ ...Pr }} }} }} {PR_FIELDS}"
+            "query($q: String!) {{ search(query: $q, type: ISSUE, first: 50) {{ nodes {{ ...Pr }} }} }} {PR_FIELDS}"
         );
-        let data: Value = self.graphql(&query, json!({ "q": q })).await?;
+        let data: Value = self.query(&query, json!({ "q": q })).await?;
         let nodes = data["search"]["nodes"].as_array().cloned().unwrap_or_default();
         nodes
             .into_iter()
@@ -83,7 +124,7 @@ impl Client {
              }} {PR_FIELDS}"
         );
         let data: Value = self
-            .graphql(&query, json!({ "owner": r.owner, "name": r.name, "number": r.number }))
+            .query(&query, json!({ "owner": r.owner, "name": r.name, "number": r.number }))
             .await?;
         let node = &data["repository"]["pullRequest"];
         if node.is_null() {
@@ -100,12 +141,18 @@ impl Client {
                 pullRequestReview { state }
               }
             }"#;
-        let data: Value = self.graphql(query, json!({ "id": pr_id, "body": body })).await?;
+        let data: Value = self.mutate(query, json!({ "id": pr_id, "body": body })).await?;
         match data["addPullRequestReview"]["pullRequestReview"]["state"].as_str() {
             Some("APPROVED") => Ok(()),
             other => bail!("approbation non confirmée par GitHub (état : {other:?})"),
         }
     }
+}
+
+enum Failure {
+    /// Peut réussir au prochain essai (5xx, réseau, réponse vide).
+    Transient(anyhow::Error),
+    Fatal(anyhow::Error),
 }
 
 #[derive(Deserialize)]
