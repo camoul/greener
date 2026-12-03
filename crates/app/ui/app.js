@@ -36,6 +36,16 @@ const GROUP_KEY = "greener.groupBy";
 let groupBy = "repo";
 try { groupBy = localStorage.getItem(GROUP_KEY) || "repo"; } catch {}
 
+// Groupes repliés, par mode de regroupement (« repo:owner/name », « author:login »…).
+const COLLAPSED_KEY = "greener.collapsed";
+let collapsed = new Set();
+try { collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]")); } catch {}
+function toggleGroup(id) {
+  if (!collapsed.delete(id)) collapsed.add(id);
+  try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed])); } catch {}
+  renderList();
+}
+
 /** Groupes [{ key, label, mono, prs }] dans l'ordre d'affichage. */
 function groups(prs) {
   if (groupBy === "reason") {
@@ -103,9 +113,13 @@ function renderList() {
     return;
   }
   list.innerHTML = groups(snap.visible)
-    .map((g) =>
-      `<div class="group-label${g.mono ? " mono" : ""}">${esc(g.label)}<span class="count">${g.prs.length}</span></div>` +
-      g.prs.map((p) => row(p, false)).join(""))
+    .map((g) => {
+      const id = `${groupBy}:${g.key}`;
+      const closed = collapsed.has(id);
+      return `<button type="button" class="group-label${g.mono ? " mono" : ""}" data-group-id="${esc(id)}" aria-expanded="${!closed}">` +
+        `<span class="chev" aria-hidden="true">▾</span>${esc(g.label)}<span class="count">${g.prs.length}</span></button>` +
+        (closed ? "" : g.prs.map((p) => row(p, false)).join(""));
+    })
     .join("");
 }
 
@@ -159,6 +173,8 @@ function render() {
 // --- événements -------------------------------------------------------------
 
 $("list").addEventListener("click", async (e) => {
+  const groupId = e.target.closest("[data-group-id]")?.dataset.groupId;
+  if (groupId) { toggleGroup(groupId); return; }
   const rowEl = e.target.closest(".pr");
   if (!rowEl) return;
   const id = rowEl.dataset.id;
