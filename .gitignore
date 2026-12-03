@@ -1,4 +1,6 @@
 target/
 node_modules/
+dist/
 # schémas régénérés par tauri-build
 crates/app/gen/
+.DS_Store

@@ -31,6 +31,37 @@ function since(iso) {
   return `synchro il y a ${Math.floor(s / 60)} min`;
 }
 
+// Regroupement de la liste « À revoir », mémorisé dans ce webview.
+const GROUP_KEY = "greener.groupBy";
+let groupBy = "repo";
+try { groupBy = localStorage.getItem(GROUP_KEY) || "repo"; } catch {}
+
+/** Groupes [{ key, label, mono, prs }] dans l'ordre d'affichage. */
+function groups(prs) {
+  if (groupBy === "reason") {
+    // Ordre fixe des raisons ; les PRs arrivent déjà triées par le backend.
+    const order = ["ReviewRequested", "Mentioned", "Favorite"];
+    return order
+      .map((r) => ({ key: r, label: REASON_LABEL[r], mono: false, prs: prs.filter((p) => p.reasons[0] === r) }))
+      .filter((g) => g.prs.length);
+  }
+  const keyOf = groupBy === "author" ? (p) => p.author : (p) => p.repo;
+  const map = new Map();
+  for (const p of prs) {
+    const k = keyOf(p);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(p);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, "fr", { sensitivity: "base" }))
+    .map(([k, list]) => ({
+      key: k,
+      label: groupBy === "author" ? `@${k}` : k,
+      mono: true,
+      prs: list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
+    }));
+}
+
 function row(pr, muted) {
   const reasons = pr.reasons.map((r) => `<span class="why ${r}">${REASON_BADGE[r]}</span>`).join("");
   const actions = muted
@@ -41,8 +72,8 @@ function row(pr, muted) {
     <div class="pr" data-id="${esc(pr.id)}" data-url="${esc(pr.url)}" title="${esc(pr.title)}">
       <span class="t">${esc(pr.title)}</span>
       <span class="meta">
-        <span class="repo">${esc(pr.repo)}#${pr.number}</span>${reasons}
-        <span>@${esc(pr.author)}</span>
+        <span class="repo" data-ref="${esc(pr.repo)}#${pr.number}">${!muted && groupBy === "repo" ? "" : esc(pr.repo)}#${pr.number}</span>${reasons}
+        ${!muted && groupBy === "author" ? "" : `<span>@${esc(pr.author)}</span>`}
         <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span></span>
         <span title="${CI_TITLE[pr.ci]}"><i class="dot ${pr.ci}"></i>CI</span>
         <span>${age(pr.created_at)}</span>
@@ -71,14 +102,11 @@ function renderList() {
       : `<div class="empty"><b>Rien à revoir</b><span>Tout est vert.${snap.favorites ? "" : " Ajoute des repos favoris dans les réglages pour suivre leurs PRs."}</span></div>`;
     return;
   }
-  let html = "";
-  let current = null;
-  for (const pr of snap.visible) {
-    const r = pr.reasons[0];
-    if (r !== current) { html += `<div class="group-label">${REASON_LABEL[r]}</div>`; current = r; }
-    html += row(pr, false);
-  }
-  list.innerHTML = html;
+  list.innerHTML = groups(snap.visible)
+    .map((g) =>
+      `<div class="group-label${g.mono ? " mono" : ""}">${esc(g.label)}<span class="count">${g.prs.length}</span></div>` +
+      g.prs.map((p) => row(p, false)).join(""))
+    .join("");
 }
 
 function renderBanners() {
@@ -114,6 +142,8 @@ function renderHeader() {
   $("cntMuted").textContent = snap?.muted.length ?? 0;
   $("syncLabel").textContent = snap?.syncing ? "synchro…" : since(snap?.last_sync);
   document.body.classList.toggle("syncing", !!snap?.syncing);
+  document.querySelectorAll("[data-group]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.group === groupBy));
+  document.querySelector(".group-by").hidden = tab !== "todo";
   $("tabTodo").setAttribute("aria-selected", tab === "todo");
   $("tabMuted").setAttribute("aria-selected", tab === "muted");
   $("footHint").textContent = tab === "todo" ? "Clic sur une ligne : ouvrir sur GitHub" : "Masquées localement, rien n'est envoyé à GitHub";
@@ -136,7 +166,7 @@ $("list").addEventListener("click", async (e) => {
   if (act === "approve") {
     await invoke("approve", { id });
   } else if (act === "mute") {
-    const ref = rowEl.querySelector(".repo").textContent;
+    const ref = rowEl.querySelector(".repo").dataset.ref;
     muteToasts.push({ id, reference: ref, until: Date.now() + 5000 });
     await invoke("mute", { id });
   } else if (act === "unmute") {
@@ -162,6 +192,13 @@ $("banners").addEventListener("click", (e) => {
   if (b === "notif") invoke("open_notification_settings");
 });
 
+document.querySelector(".group-by").addEventListener("click", (e) => {
+  const g = e.target.closest("[data-group]")?.dataset.group;
+  if (!g) return;
+  groupBy = g;
+  try { localStorage.setItem(GROUP_KEY, g); } catch {}
+  render();
+});
 $("tabTodo").addEventListener("click", () => { tab = "todo"; render(); });
 $("tabMuted").addEventListener("click", () => { tab = "muted"; render(); });
 $("refresh").addEventListener("click", () => invoke("refresh"));

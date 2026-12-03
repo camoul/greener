@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Greener</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,6 +17,11 @@
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tabTodo" aria-selected="true" type="button">À revoir<span class="n" id="cntTodo">0</span></button>
     <button class="tab" role="tab" id="tabMuted" aria-selected="false" type="button">Masquées<span class="n" id="cntMuted">0</span></button>
+    <span class="group-by" role="group" aria-label="Grouper par">
+      <button type="button" data-group="repo">Repo</button>
+      <button type="button" data-group="author">Auteur</button>
+      <button type="button" data-group="reason">Raison</button>
+    </span>
   </nav>
 
   <div id="banners"></div>

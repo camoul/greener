@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod notify;
+mod settings;
 #[cfg(target_os = "macos")]
 mod panel;
 
@@ -45,6 +46,9 @@ struct Inner {
     syncing: bool,
     /// Approbations en attente (fenêtre d'annulation), par ID de PR.
     pending: HashMap<String, Pending>,
+    /// Les réglages ont élargi la recherche : la prochaine synchro ne notifie pas
+    /// (sinon ajouter un repo favori déclencherait une notif par PR ouverte).
+    silent_next_sync: bool,
 }
 
 struct Pending {
@@ -187,7 +191,11 @@ async fn sync_once(app: &AppHandle) {
                 inner.muted = up.muted;
                 inner.last_sync = Some(Utc::now());
                 inner.error = None;
-                up.new.into_iter().filter(|p| !inner.pending.contains_key(&p.id)).collect()
+                if std::mem::take(&mut inner.silent_next_sync) {
+                    Vec::new()
+                } else {
+                    up.new.into_iter().filter(|p| !inner.pending.contains_key(&p.id)).collect()
+                }
             }
             Err(e) => {
                 // Un token révoqué doit être relu au prochain tour.
@@ -337,15 +345,8 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn open_settings(app: AppHandle) -> Result<(), String> {
-    // En attendant la fenêtre de réglages : ouvre config.toml (créé si absent).
-    let path = Config::path().map_err(|e| e.to_string())?;
-    if !path.exists() {
-        state(&app).inner.lock().unwrap().config.save().map_err(|e| e.to_string())?;
-    }
     hide_popover(&app);
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|e| e.to_string())
+    settings::open(&app).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -452,6 +453,10 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(AppState {
             inner: Mutex::new(Inner { config, state: saved, ..Default::default() }),
             client: Mutex::new(None),
@@ -469,6 +474,11 @@ fn main() {
             open_url,
             open_settings,
             open_notification_settings,
+            settings::get_settings,
+            settings::save_settings,
+            settings::check_repo,
+            settings::set_autostart,
+            settings::reconnect,
             quit
         ])
         .setup(|app| {

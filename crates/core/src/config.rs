@@ -104,9 +104,41 @@ impl Config {
         self.favorites.retain(|r| !r.eq_ignore_ascii_case(repo.trim()));
         self.favorites.len() != before
     }
+
+    /// Nettoie une config reçue de l'interface : favoris normalisés et dédoublonnés,
+    /// auteurs ignorés sans doublon, intervalle borné, message vide → aucun.
+    pub fn sanitized(mut self) -> Result<Self> {
+        let favorites = std::mem::take(&mut self.favorites);
+        for f in favorites {
+            self.add_favorite(&f)?;
+        }
+        let mut authors: Vec<String> = Vec::new();
+        for a in self.filters.skip_authors.drain(..) {
+            let a = a.trim().trim_start_matches('@').to_string();
+            if !a.is_empty() && !a.contains(' ') && !authors.iter().any(|x| x.eq_ignore_ascii_case(&a)) {
+                authors.push(a);
+            }
+        }
+        self.filters.skip_authors = authors;
+        self.poll_interval_secs = self.poll_interval_secs.clamp(MIN_POLL_SECS, MAX_POLL_SECS);
+        self.approve_comment = self
+            .approve_comment
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+        Ok(self)
+    }
+
+    /// Vrai si le changement peut faire apparaître des PRs jusque-là exclues
+    /// (sources, favoris, filtres) : la synchro suivante ne doit pas notifier.
+    pub fn widens_search(&self, new: &Config) -> bool {
+        self.sources != new.sources || self.favorites != new.favorites || self.filters != new.filters
+    }
 }
 
-fn normalize_repo(s: &str) -> Result<String> {
+pub const MIN_POLL_SECS: u64 = 60;
+pub const MAX_POLL_SECS: u64 = 3600;
+
+pub fn normalize_repo(s: &str) -> Result<String> {
     let s = s.trim().trim_start_matches("https://github.com/").trim_end_matches('/');
     match s.split_once('/') {
         Some((o, n)) if !o.is_empty() && !n.is_empty() && !n.contains('/') && !s.contains(' ') => Ok(s.to_string()),
@@ -137,5 +169,24 @@ mod tests {
         assert_eq!(c.favorites, vec!["botify/crawler"]);
         assert!(c.remove_favorite("BOTIFY/crawler"));
         assert!(c.favorites.is_empty());
+    }
+
+    #[test]
+    fn sanitize_from_ui() {
+        let mut c = Config {
+            favorites: vec!["botify/b".into(), "https://github.com/botify/a/".into(), "Botify/B".into()],
+            ..Config::default()
+        };
+        c.filters.skip_authors = vec![" @dependabot ".into(), "".into(), "DEPENDABOT".into(), "app/renovate".into()];
+        c.poll_interval_secs = 5;
+        c.approve_comment = Some("   ".into());
+        let c = c.sanitized().unwrap();
+        assert_eq!(c.favorites, ["botify/a", "botify/b"]);
+        assert_eq!(c.filters.skip_authors, ["dependabot", "app/renovate"]);
+        assert_eq!(c.poll_interval_secs, MIN_POLL_SECS);
+        assert_eq!(c.approve_comment, None);
+
+        let bad = Config { favorites: vec!["pas-un-repo".into()], ..Config::default() };
+        assert!(bad.sanitized().is_err());
     }
 }

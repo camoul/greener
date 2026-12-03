@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Réglages Greener</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <nav class="side" aria-label="Sections">
+    <button type="button" class="nav on" data-pane="general">Général</button>
+    <button type="button" class="nav" data-pane="sources">Sources</button>
+    <button type="button" class="nav" data-pane="filters">Filtres</button>
+    <button type="button" class="nav" data-pane="notifications">Notifications</button>
+    <span class="saved" id="saved" hidden>Enregistré</span>
+  </nav>
+
+  <main>
+    <!-- Général -->
+    <section class="pane" id="pane-general">
+      <h1>Général</h1>
+      <div class="acct">
+        <span class="avatar" aria-hidden="true"></span>
+        <div class="acct-text">
+          <b id="login">…</b>
+          <span class="hint" id="tokenSource"></span>
+        </div>
+        <span class="status" id="acctStatus"></span>
+        <button type="button" class="btn" id="reconnect" title="Relire le token, après gh auth login par exemple">Reconnecter</button>
+      </div>
+      <p class="error" id="tokenError" hidden></p>
+
+      <label class="row">
+        <span class="lbl">Lancer Greener à l'ouverture de session</span>
+        <span class="hint">Greener démarre en arrière-plan, l'icône apparaît dans la barre des menus</span>
+        <input type="checkbox" class="switch" id="autostart">
+      </label>
+
+      <label class="row">
+        <span class="lbl">Vérifier les PRs toutes les</span>
+        <span class="hint">Une synchro dure quelques secondes ; le quota GitHub est large</span>
+        <select id="interval">
+          <option value="60">1 min</option>
+          <option value="120">2 min</option>
+          <option value="300">5 min</option>
+          <option value="600">10 min</option>
+          <option value="900">15 min</option>
+          <option value="1800">30 min</option>
+        </select>
+      </label>
+
+      <p class="foot-hint">Fichier de configuration : <code id="configPath"></code></p>
+    </section>
+
+    <!-- Sources -->
+    <section class="pane" id="pane-sources" hidden>
+      <h1>Sources</h1>
+      <label class="row">
+        <span class="lbl">Revues demandées</span>
+        <span class="hint">PRs où ton avis est demandé, à toi ou à une de tes équipes</span>
+        <input type="checkbox" class="switch" data-key="sources.review_requested">
+      </label>
+      <label class="row">
+        <span class="lbl">Mentions directes</span>
+        <span class="hint">PRs où tu es mentionné, dans la description ou un commentaire</span>
+        <input type="checkbox" class="switch" data-key="sources.mentions">
+      </label>
+      <label class="row">
+        <span class="lbl">Repos favoris</span>
+        <span class="hint">Toutes les PRs ouvertes des repos ci-dessous</span>
+        <input type="checkbox" class="switch" data-key="sources.favorites">
+      </label>
+
+      <div class="list" id="favorites" aria-label="Repos favoris"></div>
+      <form class="add" id="favForm" autocomplete="off">
+        <input type="text" id="favInput" placeholder="owner/repo ou URL GitHub" spellcheck="false" aria-label="Repo à ajouter">
+        <button type="submit" class="btn primary" id="favAdd">Ajouter</button>
+      </form>
+      <p class="error" id="favError" hidden></p>
+    </section>
+
+    <!-- Filtres -->
+    <section class="pane" id="pane-filters" hidden>
+      <h1>Filtres</h1>
+      <label class="row">
+        <span class="lbl">Ignorer les brouillons</span>
+        <span class="hint">PRs en draft</span>
+        <input type="checkbox" class="switch" data-key="filters.skip_drafts">
+      </label>
+      <label class="row">
+        <span class="lbl">Ignorer mes propres PRs</span>
+        <span class="hint">Tu ne peux pas approuver tes PRs de toute façon</span>
+        <input type="checkbox" class="switch" data-key="filters.skip_own">
+      </label>
+      <label class="row">
+        <span class="lbl">Ignorer les PRs déjà revues</span>
+        <span class="hint">PRs que tu as déjà approuvées ou commentées en review</span>
+        <input type="checkbox" class="switch" data-key="filters.skip_already_reviewed">
+      </label>
+
+      <h2>Auteurs ignorés</h2>
+      <div class="chips" id="botPresets"></div>
+      <div class="list" id="authors" aria-label="Auteurs ignorés"></div>
+      <form class="add" id="authorForm" autocomplete="off">
+        <input type="text" id="authorInput" placeholder="login GitHub, ex. jdupont" spellcheck="false" aria-label="Auteur à ignorer">
+        <button type="submit" class="btn primary">Ajouter</button>
+      </form>
+    </section>
+
+    <!-- Notifications -->
+    <section class="pane" id="pane-notifications" hidden>
+      <h1>Notifications</h1>
+      <div class="notif-status" id="notifStatus"></div>
+
+      <label class="row stacked">
+        <span class="lbl">Message joint à l'approbation</span>
+        <span class="hint">Optionnel, ex. « LGTM ». Laisse vide pour approuver sans commentaire.</span>
+        <input type="text" id="approveComment" placeholder="Aucun message" maxlength="200">
+      </label>
+      <p class="foot-hint">Une notification arrive pour chaque nouvelle PR, ou une seule notification groupée au-delà de 3. Le bouton Approve d'une notification approuve directement, sans confirmation.</p>
+    </section>
+  </main>
+
+  <script src="settings.js"></script>
+</body>
+</html>

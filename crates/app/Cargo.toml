@@ -26,3 +26,6 @@ objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSPanel", "NSRespond
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = "4"
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+tauri-plugin-autostart = "2"

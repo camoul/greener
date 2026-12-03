@@ -1,22 +1,4 @@
-/* Popover Greener : mêmes tokens que les mockups (plan v0) */
-:root {
-  --bg: #f6f8f6; --surface: #ffffff; --fg: #17201a; --muted: #5c6a61; --line: #dde4df;
-  --hover: rgba(127,127,127,.08);
-  --accent: #1f8a4c; --accent-soft: #e3f3e9; --warn: #b86e00; --warn-soft: #fdf1de;
-  --danger: #c23b3b; --danger-soft: #fbe6e6;
-  --f-body: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Ubuntu, Cantarell, sans-serif;
-  --f-mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", monospace;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161d18; --surface: #1c241f; --fg: #e4ebe6; --muted: #93a399; --line: #2b362f;
-    --hover: rgba(255,255,255,.05);
-    --accent: #3fbf73; --accent-soft: #183324; --warn: #e0a03c; --warn-soft: #33270f;
-    --danger: #e26a6a; --danger-soft: #3a1d1d;
-    color-scheme: dark;
-  }
-}
+/* Popover Greener */
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
@@ -40,6 +22,12 @@ body.syncing .spin { display: inline-block; animation: spin 1s linear infinite; 
 .tab { border: 0; background: transparent; color: var(--muted); font-weight: 500; font-size: 12px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
 .tab .n { font-variant-numeric: tabular-nums; opacity: .8; margin-left: 4px; }
+.group-by { margin-left: auto; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.group-by button { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 2px 7px; cursor: pointer; }
+.group-by button + button { border-left: 1px solid var(--line); }
+.group-by button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.group-label .count { font-variant-numeric: tabular-nums; font-weight: 500; opacity: .75; margin-left: 4px; letter-spacing: 0; }
+.group-label.mono { font-family: var(--f-mono); text-transform: none; letter-spacing: 0; font-size: 11px; }
 
 .banner { margin: 8px 12px 0; padding: 8px 10px; border-radius: 8px; font-size: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .banner.error { background: var(--danger-soft); color: var(--danger); }
@@ -75,3 +63,4 @@ main { flex: 1; overflow-y: auto; padding-bottom: 6px; }
 .foot-actions { display: flex; gap: 12px; }
 .foot .link { font-weight: 500; text-decoration: none; }
 .foot .link:hover { color: var(--fg); }
+[hidden] { display: none !important; }

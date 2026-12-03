@@ -133,6 +133,25 @@ impl Client {
         Ok(serde_json::from_value::<RawPr>(node.clone())?.into())
     }
 
+    /// Vérifie qu'un repo existe et est visible avec ce token. Renvoie son nom exact.
+    pub async fn repo_name(&self, owner: &str, name: &str) -> Result<Option<String>> {
+        let data: Value = self
+            .query(
+                "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { nameWithOwner } }",
+                json!({ "owner": owner, "name": name }),
+            )
+            .await
+            .or_else(|e| {
+                // GitHub signale un repo introuvable par une erreur GraphQL.
+                if format!("{e:#}").contains("Could not resolve to a Repository") {
+                    Ok(json!({ "repository": null }))
+                } else {
+                    Err(e)
+                }
+            })?;
+        Ok(data["repository"]["nameWithOwner"].as_str().map(str::to_string))
+    }
+
     /// Approuve la PR. Irréversible côté GitHub (seul un admin peut « dismiss »).
     pub async fn approve(&self, pr_id: &str, body: Option<&str>) -> Result<()> {
         let query = r#"

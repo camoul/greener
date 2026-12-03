@@ -1,0 +1,19 @@
+/* Couleurs et polices communes (popover, réglages) — mêmes tokens que les mockups */
+:root {
+  --bg: #f6f8f6; --surface: #ffffff; --fg: #17201a; --muted: #5c6a61; --line: #dde4df;
+  --hover: rgba(127,127,127,.08);
+  --accent: #1f8a4c; --accent-soft: #e3f3e9; --warn: #b86e00; --warn-soft: #fdf1de;
+  --danger: #c23b3b; --danger-soft: #fbe6e6;
+  --f-body: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Ubuntu, Cantarell, sans-serif;
+  --f-mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161d18; --surface: #1c241f; --fg: #e4ebe6; --muted: #93a399; --line: #2b362f;
+    --hover: rgba(255,255,255,.05);
+    --accent: #3fbf73; --accent-soft: #183324; --warn: #e0a03c; --warn-soft: #33270f;
+    --danger: #e26a6a; --danger-soft: #3a1d1d;
+    color-scheme: dark;
+  }
+}
