@@ -58,6 +58,15 @@
         </select>
       </label>
 
+      <label class="row">
+        <span class="lbl" data-i18n="sort.label"></span>
+        <span class="hint" data-i18n="sort.hint"></span>
+        <select id="sort">
+          <option value="newest" data-i18n="sort.newest"></option>
+          <option value="oldest" data-i18n="sort.oldest"></option>
+        </select>
+      </label>
+
       <p class="foot-hint"><span data-i18n="config.file"></span> <code id="configPath"></code></p>
     </section>
 
@@ -130,6 +139,7 @@
     </section>
   </main>
 
+  <script src="util.js"></script>
   <script src="i18n.js"></script>
   <script src="settings.js"></script>
 </body>

@@ -57,7 +57,6 @@ input[type="text"]:focus { border-color: var(--accent); outline: none; }
 .item a:hover { color: var(--accent); text-decoration: underline; }
 .remove { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 7px; border-radius: 4px; }
 .remove:hover { background: var(--danger-soft); color: var(--danger); }
-.empty-note { color: var(--muted); font-size: 12px; margin: 0; }
 
 .add { display: flex; gap: 8px; }
 .add input { flex: 1; }

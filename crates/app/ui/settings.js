@@ -13,10 +13,6 @@ const BOT_PRESETS = [
 let view = null; // SettingsView renvoyée par le backend
 const $ = (id) => document.getElementById(id);
 
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
 function getKey(obj, path) { return path.split(".").reduce((o, k) => o[k], obj); }
 function setKey(obj, path, v) {
   const keys = path.split(".");
@@ -55,6 +51,7 @@ function renderGeneral() {
   $("tokenError").hidden = ok;
   $("tokenError").textContent = view.token_error ?? "";
   $("language").value = view.config.language;
+  $("sort").value = view.config.sort;
   $("autostart").checked = view.autostart;
   const iv = $("interval");
   const val = String(view.config.poll_interval_secs);
@@ -141,6 +138,8 @@ document.addEventListener("change", (e) => {
 });
 
 $("language").addEventListener("change", (e) => save((c) => { c.language = e.target.value; }));
+
+$("sort").addEventListener("change", (e) => save((c) => { c.sort = e.target.value; }));
 
 $("interval").addEventListener("change", (e) => save((c) => { c.poll_interval_secs = Number(e.target.value); }));
 

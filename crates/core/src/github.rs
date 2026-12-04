@@ -71,10 +71,7 @@ impl Client {
             .await
             .map_err(|e| Failure::Transient(anyhow!(e).context(tr!("GitHub response interrupted", "réponse GitHub interrompue"))))?;
         if status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(Failure::Fatal(anyhow!(tr!(
-                "GitHub token rejected (401). Run `gh auth refresh`.",
-                "token GitHub refusé (401). Lance `gh auth refresh`."
-            ))));
+            return Err(Failure::Fatal(anyhow!(Unauthorized)));
         }
         if status.is_server_error() {
             return Err(Failure::Transient(anyhow!(tr!("GitHub unavailable ({status})", "GitHub indisponible ({status})"))));
@@ -177,6 +174,26 @@ impl Client {
             )),
         }
     }
+}
+
+/// Token refusé par GitHub (401) : il faut le relire, l'utilisateur s'étant
+/// peut-être reconnecté entre-temps. Repérable avec [`is_unauthorized`].
+#[derive(Debug)]
+pub struct Unauthorized;
+
+impl std::fmt::Display for Unauthorized {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&tr!(
+            "GitHub token rejected (401). Run `gh auth refresh`.",
+            "token GitHub refusé (401). Lance `gh auth refresh`."
+        ))
+    }
+}
+
+impl std::error::Error for Unauthorized {}
+
+pub fn is_unauthorized(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.is::<Unauthorized>())
 }
 
 enum Failure {

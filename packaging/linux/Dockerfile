@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1.7
-# Build Linux de Greener (.deb + AppImage), depuis n'importe quelle machine avec Docker.
+# Build Linux de Greener (.deb, .rpm, AppImage), depuis n'importe quelle machine avec Docker.
 #   docker buildx build -f packaging/linux/Dockerfile --platform linux/arm64 --output dist/linux/arm64 .
-# En émulation (x86_64 sur Mac ARM), linuxdeploy échoue : ne faire que le .deb.
-#   docker buildx build -f packaging/linux/Dockerfile --platform linux/amd64 --build-arg BUNDLES=deb --output dist/linux/amd64 .
+# En émulation (x86_64 sur Mac ARM), linuxdeploy échoue : pas d'AppImage.
+#   docker buildx build -f packaging/linux/Dockerfile --platform linux/amd64 --build-arg BUNDLES=deb,rpm --output dist/linux/amd64 .
 # Ubuntu 22.04 : glibc 2.35, les binaires tournent sur les distributions plus récentes.
 FROM ubuntu:22.04 AS build
 ARG DEBIAN_FRONTEND=noninteractive
 ARG RUST_VERSION=1.100.1
 ARG NODE_VERSION=22.12.0
 ARG TARGETARCH
-ARG BUNDLES=deb,appimage
+ARG BUNDLES=deb,rpm,appimage
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential curl wget file ca-certificates pkg-config xz-utils \
@@ -36,7 +36,7 @@ RUN --mount=type=cache,id=greener-cargo-registry,target=/root/.cargo/registry \
     && rm -rf /cache/target/release/bundle \
     && npx tauri build --bundles ${BUNDLES} \
     && mkdir -p /out \
-    && find /cache/target/release/bundle \( -name '*.deb' -o -name '*.AppImage' \) -exec cp {} /out/ \;
+    && find /cache/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} /out/ \;
 
 FROM scratch
 COPY --from=build /out /

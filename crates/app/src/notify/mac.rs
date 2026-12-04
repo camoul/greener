@@ -1,4 +1,4 @@
-//! macOS : UNUserNotificationCenter (validé par spikes/notif).
+//! macOS : UNUserNotificationCenter.
 //! Ne fonctionne que depuis un bundle .app signé (ad-hoc suffit).
 
 use super::{Action, Permission, handle_action, set_permission};

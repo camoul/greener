@@ -16,6 +16,18 @@ pub struct Config {
     pub approve_comment: Option<String>,
     /// Langue de l'interface. Anglais par défaut.
     pub language: Lang,
+    /// Ordre des PRs dans la liste, par date d'ouverture.
+    pub sort: SortOrder,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortOrder {
+    /// La plus récente en premier.
+    #[default]
+    Newest,
+    /// Celle qui attend depuis le plus longtemps en premier.
+    Oldest,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +58,7 @@ impl Default for Config {
             filters: Filters::default(),
             approve_comment: None,
             language: Lang::default(),
+            sort: SortOrder::default(),
         }
     }
 }
@@ -79,10 +92,17 @@ impl Config {
     }
 
     /// Charge la config, ou les valeurs par défaut si le fichier n'existe pas.
+    /// Un fichier édité à la main est nettoyé comme une config venant de l'app ;
+    /// un favori mal formé y est ignoré plutôt que de rejeter tout le fichier.
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
         match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).with_context(|| tr!("invalid config: {}", "config invalide : {}", path.display())),
+            Ok(s) => {
+                let mut cfg: Config = toml::from_str(&s)
+                    .with_context(|| tr!("invalid config: {}", "config invalide : {}", path.display()))?;
+                cfg.favorites.retain(|f| normalize_repo(f).is_ok());
+                cfg.sanitized()
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| tr!("reading {}", "lecture de {}", path.display())),
         }

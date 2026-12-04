@@ -4,6 +4,10 @@ name: test
 on:
   workflow_call:
 
+# Lecture seule par défaut ; seul le job de publication écrit (release.yml).
+permissions:
+  contents: read
+
 env:
   RUST_VERSION: "1.100.1"
   CARGO_TERM_COLOR: always

@@ -10,6 +10,10 @@ on:
   push:
     tags: ["v*"]
 
+# Lecture seule par défaut ; seul le job `publish` ci-dessous écrit.
+permissions:
+  contents: read
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false

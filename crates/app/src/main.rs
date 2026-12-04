@@ -12,8 +12,8 @@ mod settings;
 mod panel;
 
 use chrono::{DateTime, Utc};
-use greener_core::config::Config;
-use greener_core::github::Client;
+use greener_core::config::{Config, SortOrder};
+use greener_core::github::{self, Client};
 use greener_core::store::State;
 use greener_core::i18n::{self, Lang, pick};
 use greener_core::{PullRequest, auth, feed, tr};
@@ -101,6 +101,7 @@ struct Snapshot {
     notifications: notify::Permission,
     favorites: usize,
     lang: Lang,
+    sort: SortOrder,
 }
 
 impl Inner {
@@ -125,6 +126,7 @@ impl Inner {
             notifications: notify::permission(),
             favorites: self.config.favorites.len(),
             lang: self.config.language,
+            sort: self.config.sort,
         }
     }
 
@@ -185,14 +187,15 @@ fn apply_lang(app: &AppHandle, lang: Lang) {
     settings::retitle(app);
 }
 
-fn client(app: &AppHandle) -> anyhow::Result<Client> {
-    let st = state(app);
-    let mut guard = st.client.lock().unwrap();
-    if let Some(c) = guard.as_ref() {
-        return Ok(c.clone());
+/// Client GitHub en cache, créé au premier appel. Lire le token lance `gh` :
+/// on le fait hors des threads async.
+async fn client(app: &AppHandle) -> anyhow::Result<Client> {
+    if let Some(c) = state(app).client.lock().unwrap().clone() {
+        return Ok(c);
     }
-    let c = Client::new(auth::resolve_token()?)?;
-    *guard = Some(c.clone());
+    let token = tauri::async_runtime::spawn_blocking(auth::resolve_token).await??;
+    let c = Client::new(token)?;
+    *state(app).client.lock().unwrap() = Some(c.clone());
     Ok(c)
 }
 
@@ -209,7 +212,7 @@ async fn sync_once(app: &AppHandle) {
     publish(app);
 
     let result = async {
-        let client = client(app)?;
+        let client = client(app).await?;
         let login_missing = state(app).inner.lock().unwrap().login.is_none();
         if login_missing {
             let login = client.viewer_login().await?;
@@ -239,8 +242,10 @@ async fn sync_once(app: &AppHandle) {
                 }
             }
             Err(e) => {
-                // Un token révoqué doit être relu au prochain tour.
-                *state(app).client.lock().unwrap() = None;
+                // Token refusé : il sera relu au prochain tour (après `gh auth login`).
+                if github::is_unauthorized(&e) {
+                    *state(app).client.lock().unwrap() = None;
+                }
                 inner.error = Some(format!("{e:#}"));
                 Vec::new()
             }
@@ -258,7 +263,7 @@ async fn sync_once(app: &AppHandle) {
 async fn sync_loop(app: AppHandle) {
     loop {
         sync_once(&app).await;
-        let secs = state(&app).inner.lock().unwrap().config.poll_interval_secs.max(30);
+        let secs = state(&app).inner.lock().unwrap().config.poll_interval_secs;
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
             _ = state(&app).refresh.notified() => {}
@@ -273,7 +278,7 @@ async fn sync_loop(app: AppHandle) {
 /// Envoie l'approbation à GitHub. En cas d'échec, la PR revient dans la liste.
 async fn send_approve(app: &AppHandle, pr: PullRequest) {
     let comment = state(app).inner.lock().unwrap().config.approve_comment.clone();
-    let res = match client(app) {
+    let res = match client(app).await {
         Ok(c) => c.approve(&pr.id, comment.as_deref()).await,
         Err(e) => Err(e),
     };
@@ -365,11 +370,9 @@ fn unmute(app: AppHandle, id: String) {
             inner.error = Some(format!("{e:#}"));
         }
         if let Some(pos) = inner.muted.iter().position(|p| p.id == id) {
+            // L'ordre d'affichage est calculé par le popover.
             let pr = inner.muted.remove(pos);
             inner.visible.push(pr);
-            inner.visible.sort_by(|a, b| {
-                a.primary_reason().cmp(&b.primary_reason()).then(b.created_at.cmp(&a.created_at))
-            });
         }
     }
     publish(&app);

@@ -10,10 +10,6 @@ let muteToasts = []; // { id, reference, until }
 
 const $ = (id) => document.getElementById(id);
 
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
 function age(iso) {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
   if (mins < 1) return t("age.now");
@@ -44,10 +40,15 @@ function toggleGroup(id) {
   renderList();
 }
 
+/** Par date d'ouverture, selon le réglage : plus récente (défaut) ou plus ancienne d'abord. */
+const byCreation = (a, b) =>
+  (new Date(b.created_at) - new Date(a.created_at)) * (snap?.sort === "oldest" ? -1 : 1);
+
 /** Groupes [{ key, label, mono, prs }] dans l'ordre d'affichage. */
 function groups(prs) {
+  prs = [...prs].sort(byCreation);
   if (groupBy === "reason") {
-    // Ordre fixe des raisons ; les PRs arrivent déjà triées par le backend.
+    // Ordre fixe des raisons.
     const order = ["ReviewRequested", "Mentioned", "Favorite"];
     return order
       .map((r) => ({ key: r, label: t(`reason.${r}`), mono: false, prs: prs.filter((p) => p.reasons[0] === r) }))
@@ -66,7 +67,7 @@ function groups(prs) {
       key: k,
       label: groupBy === "author" ? `@${k}` : k,
       mono: true,
-      prs: list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
+      prs: list,
     }));
 }
 
@@ -96,7 +97,7 @@ function renderList() {
 
   if (tab === "muted") {
     list.innerHTML = snap.muted.length
-      ? snap.muted.map((p) => row(p, true)).join("")
+      ? [...snap.muted].sort(byCreation).map((p) => row(p, true)).join("")
       : `<div class="empty"><b>${t("list.muted.empty.title")}</b><span>${t("list.muted.empty.text")}</span></div>`;
     return;
   }

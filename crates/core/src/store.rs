@@ -84,9 +84,10 @@ impl State {
             up.visible.push(pr);
         }
 
+        // Les masquées comptent comme vues : démasquées à la main, elles ne sont pas renotifiées.
         let present: BTreeSet<&String> = up.visible.iter().chain(&up.muted).map(|p| &p.id).collect();
-        self.seen = up.visible.iter().map(|p| p.id.clone()).collect();
         self.muted.retain(|id, _| present.contains(id));
+        self.seen = present.into_iter().cloned().collect();
         self.initialized = true;
         up
     }
@@ -116,7 +117,7 @@ impl State {
 
 /// Écrit via un fichier temporaire puis renomme : jamais de fichier à moitié écrit.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("chemin sans dossier parent")?;
+    let dir = path.parent().with_context(|| tr!("path without parent directory", "chemin sans dossier parent"))?;
     std::fs::create_dir_all(dir).with_context(|| tr!("creating {}", "création de {}", dir.display()))?;
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes).with_context(|| tr!("writing {}", "écriture de {}", tmp.display()))?;
@@ -162,6 +163,18 @@ mod tests {
 
         let up = s.apply(vec![pr("A", "2"), pr("B", "1"), pr("C", "1")]);
         assert!(up.new.is_empty(), "un push sur une PR visible ne renotifie pas");
+    }
+
+    #[test]
+    fn manual_unmute_does_not_renotify() {
+        let mut s = State::default();
+        s.apply(vec![pr("A", "1")]);
+        s.mute(&pr("A", "1"));
+        s.apply(vec![pr("A", "1")]);
+        assert!(s.unmute("A"));
+        let up = s.apply(vec![pr("A", "1")]);
+        assert_eq!(ids(&up.visible), ["A"]);
+        assert!(up.new.is_empty(), "une PR démasquée à la main n'est pas nouvelle");
     }
 
     #[test]

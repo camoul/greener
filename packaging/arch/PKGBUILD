@@ -4,13 +4,13 @@
 pkgname=greener
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Approuver ou masquer les PRs GitHub depuis la zone de notification"
+pkgdesc="Approve or mute GitHub PRs from the system tray"
 arch=('x86_64' 'aarch64')
 url="https://github.com/camoul/greener"
 license=('LicenseRef-proprietary')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'dbus' 'hicolor-icon-theme')
 makedepends=('rust' 'nodejs' 'npm')
-optdepends=('github-cli: connexion à GitHub via gh auth login')
+optdepends=('github-cli: sign in to GitHub with gh auth login')
 # LTO de makepkg inutile (Cargo optimise déjà) ; pas de paquet de debug.
 options=('!lto' '!debug')
 

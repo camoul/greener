@@ -51,11 +51,15 @@ pub fn retitle(app: &AppHandle) {
     }
 }
 
+/// Async : la lecture du token lance `gh`, ce qui ne doit pas bloquer le thread
+/// principal (les commandes Tauri synchrones s'y exécutent).
 #[tauri::command]
-pub fn get_settings(app: AppHandle) -> SettingsView {
-    let (token_source, token_error) = match auth::resolve_token_with_source() {
-        Ok((_, src)) => (Some(src), None),
-        Err(e) => (None, Some(format!("{e:#}"))),
+pub async fn get_settings(app: AppHandle) -> SettingsView {
+    let token = tauri::async_runtime::spawn_blocking(auth::resolve_token_with_source).await;
+    let (token_source, token_error) = match token {
+        Ok(Ok((_, src))) => (Some(src), None),
+        Ok(Err(e)) => (None, Some(format!("{e:#}"))),
+        Err(e) => (None, Some(e.to_string())),
     };
     let inner = state(&app).inner.lock().unwrap();
     SettingsView {
@@ -102,7 +106,7 @@ pub fn save_settings(app: AppHandle, config: Config) -> Result<Config, String> {
 pub async fn check_repo(app: AppHandle, repo: String) -> Result<String, String> {
     let repo = config::normalize_repo(&repo).map_err(|e| format!("{e:#}"))?;
     let (owner, name) = repo.split_once('/').expect("normalized");
-    let client = crate::client(&app).map_err(|e| format!("{e:#}"))?;
+    let client = crate::client(&app).await.map_err(|e| format!("{e:#}"))?;
     match client.repo_name(owner, name).await {
         Ok(Some(exact)) => Ok(exact),
         Ok(None) => Err(tr!(
@@ -123,9 +127,9 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 
 /// Oublie le token en cache (après `gh auth login` sur un autre compte, par exemple).
 #[tauri::command]
-pub fn reconnect(app: AppHandle) -> SettingsView {
+pub async fn reconnect(app: AppHandle) -> SettingsView {
     *state(&app).client.lock().unwrap() = None;
     state(&app).inner.lock().unwrap().login = None;
     state(&app).refresh.notify_one();
-    get_settings(app)
+    get_settings(app).await
 }

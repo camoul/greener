@@ -2,13 +2,20 @@
 //!
 //! Windows n'affiche un toast que si son AppUserModelID correspond à un
 //! raccourci du menu Démarrer. Les installeurs Tauri (NSIS et MSI) créent ce
-//! raccourci avec l'identifiant du bundle. En `tauri dev` il n'existe pas :
-//! on emprunte alors l'ID de PowerShell, comme le recommande la crate.
+//! raccourci avec l'identifiant du bundle (`identifier` de tauri.conf.json).
+//! En `tauri dev` il n'existe pas : on emprunte alors l'ID de PowerShell, comme
+//! le recommande la crate.
 
-use super::{Action, Permission, handle_action, set_permission};
+use super::{APP, Action, Permission, handle_action, set_permission};
+use tauri::Manager;
 use tauri_winrt_notification::{Duration, Toast};
 
-const APP_ID: &str = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID } else { "com.camoul.greener" };
+fn app_id() -> String {
+    if cfg!(debug_assertions) {
+        return Toast::POWERSHELL_APP_ID.to_string();
+    }
+    APP.get().map(|a| a.config().identifier.clone()).unwrap_or_default()
+}
 
 pub fn init() {
     // Pas d'API simple pour lire l'autorisation : on la suppose accordée,
@@ -17,7 +24,7 @@ pub fn init() {
 }
 
 pub fn post(id: &str, title: &str, line1: &str, line2: &str, with_actions: bool) {
-    let mut toast = Toast::new(APP_ID).title(title).text1(line1).duration(Duration::Long);
+    let mut toast = Toast::new(&app_id()).title(title).text1(line1).duration(Duration::Long);
     if !line2.is_empty() {
         toast = toast.text2(line2);
     }
