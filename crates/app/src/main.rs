@@ -20,7 +20,7 @@ use greener_core::{PullRequest, auth, feed, tr};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -64,6 +64,12 @@ struct AppState {
     refresh: Notify,
     /// Horodatage (ms) du dernier masquage du popover sur perte de focus.
     last_blur_hide: AtomicI64,
+    /// Le popover a reçu le focus depuis son dernier affichage. Sous Linux, une
+    /// fenêtre ouverte depuis le menu de l'icône peut perdre un focus qu'elle n'a
+    /// jamais eu : on ne la masque sur perte de focus qu'après l'avoir eu.
+    popover_focused: AtomicBool,
+    /// Entrée « Show PRs (n) » du menu de l'icône, dont le compteur suit la liste.
+    open_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     /// Rectangle de l'icône dans la barre des menus (pixels physiques), connu après un clic.
     tray_rect: Mutex<Option<TrayRect>>,
 }
@@ -144,12 +150,25 @@ fn publish(app: &AppHandle) {
         };
         let _ = tray.set_tooltip(Some(tip));
     }
+    if let Some(item) = state(app).open_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(open_label(snap.visible.len()));
+    }
     let _ = app.emit("snapshot", snap);
 }
 
-/// Menu de l'icône, dans la langue courante.
+fn open_label(n: usize) -> String {
+    match n {
+        0 => pick("Show PRs", "Afficher les PRs").to_string(),
+        n => tr!("Show PRs ({n})", "Afficher les PRs ({n})"),
+    }
+}
+
+/// Menu de l'icône, dans la langue courante. Sous Linux, AppIndicator ne
+/// transmet pas les clics sur l'icône : ce menu est le seul accès au popover.
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", pick("Show PRs", "Afficher les PRs"), true, None::<&str>)?;
+    let n = state(app).inner.lock().unwrap().visible.len();
+    let open = MenuItem::with_id(app, "open", open_label(n), true, None::<&str>)?;
+    *state(app).open_item.lock().unwrap() = Some(open.clone());
     let refresh = MenuItem::with_id(app, "refresh", pick("Refresh", "Actualiser"), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", pick("Settings…", "Réglages…"), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", pick("Quit Greener", "Quitter Greener"), true, None::<&str>)?;
@@ -400,6 +419,7 @@ pub fn show_popover(app: &AppHandle) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(w) = app2.get_webview_window(POPOVER) else { return };
+        state(&app2).popover_focused.store(false, Ordering::Relaxed);
         position_popover(&app2, &w);
         #[cfg(target_os = "macos")]
         panel::show(&w);
@@ -491,6 +511,8 @@ fn main() {
             client: Mutex::new(None),
             refresh: Notify::new(),
             last_blur_hide: AtomicI64::new(0),
+            popover_focused: AtomicBool::new(false),
+            open_item: Mutex::new(None),
             tray_rect: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
@@ -552,7 +574,7 @@ fn main() {
                     }
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_popover(app),
+                    "open" => toggle_popover(app),
                     "refresh" => state(app).refresh.notify_one(),
                     "settings" => {
                         let _ = open_settings(app.clone());
@@ -566,13 +588,18 @@ fn main() {
                 #[cfg(target_os = "macos")]
                 panel::convert(&w);
                 let h = handle.clone();
-                w.on_window_event(move |e| {
-                    if let WindowEvent::Focused(false) = e {
-                        if let Some(w) = h.get_webview_window(POPOVER) {
+                w.on_window_event(move |e| match e {
+                    WindowEvent::Focused(true) => state(&h).popover_focused.store(true, Ordering::Relaxed),
+                    WindowEvent::Focused(false) => {
+                        // macOS : le panneau prend toujours le focus, on masque directement.
+                        let had_focus = cfg!(target_os = "macos")
+                            || state(&h).popover_focused.swap(false, Ordering::Relaxed);
+                        if had_focus && let Some(w) = h.get_webview_window(POPOVER) {
                             let _ = w.hide();
+                            state(&h).last_blur_hide.store(now_ms(), Ordering::Relaxed);
                         }
-                        state(&h).last_blur_hide.store(now_ms(), Ordering::Relaxed);
                     }
+                    _ => {}
                 });
             }
 
